@@ -49,6 +49,8 @@ async function loadAlbums() {
   const date = r.headers.get('Date');
   if (date) { const skew = new Date(date) - Date.now(); state.clockSkew = Math.abs(skew) > 3000 ? skew : 0; }
   if (d.theme) FTTheme.setSiteDefault(d.theme);
+  state.about = d.about || null;
+  $('#navArtist').classList.toggle('hidden', !hasAbout());
   state.all = (d.albums || []).map(enrich);
   state.released = state.all.filter(a => a.released).sort((a, b) => b.releaseAt.localeCompare(a.releaseAt));
   state.upcoming = state.all.filter(a => !a.released && a.teaser).sort((a, b) => a.releaseAt.localeCompare(b.releaseAt));
@@ -79,7 +81,7 @@ function renderSidebar() {
   const cur = current();
   $('#sideAlbums').innerHTML = state.released.map(a => `
     <a class="side-album ${cur && cur.albumId === a.id ? 'now' : ''}" href="#/album/${a.id}" data-id="${a.id}">
-      ${art(a.cover)}<span><b>${esc(a.title)}</b><small>Album · ${year(a.releaseAt)}</small></span>
+      ${art(a.cover)}<span><b>${esc(a.title)}</b><small>${isNew(a) ? '<span class="new-dot">NEW</span>' : ''}Album · ${year(a.releaseAt)}</small></span>
     </a>`).join('') || '<p class="muted" style="padding:0 12px;font-size:14px">No albums yet</p>';
   markNav();
 }
@@ -87,15 +89,19 @@ function renderSidebar() {
 function markNav() {
   const m = location.hash.match(/album\/([\w-]+)/);
   $$('.side-album').forEach(el => el.classList.toggle('active', !!m && el.dataset.id === m[1]));
-  const dl = /^#\/downloads/.test(location.hash);
-  $('#navHome').classList.toggle('active', !m && !dl);
+  const h = location.hash;
+  const dl = /^#\/downloads/.test(h), lib = /^#\/(library|liked|playlist)/.test(h), ar = /^#\/artist/.test(h);
+  $('#navHome').classList.toggle('active', !m && !dl && !lib && !ar);
   $('#navDl').classList.toggle('active', dl);
+  $('#navLib').classList.toggle('active', lib);
+  $('#navArtist').classList.toggle('active', ar);
 }
 
 function albumCard(a) {
   return `<a class="card ${a.released ? '' : 'soon'}" href="#/album/${a.id}">
     <div class="card-art">${art(a.cover)}
       ${a.released ? `<button class="card-play" data-play="${a.id}" title="Play ${esc(a.title)}">${ICONS.play}</button>` : '<span class="soon-tag">Coming soon</span>'}
+      ${isNew(a) ? '<span class="new-tag">New</span>' : ''}
     </div>
     <div class="card-title">${esc(a.title)}</div>
     <div class="card-sub">${a.released ? `${year(a.releaseAt)} · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}` : `Drops in <span data-countdown="${a.releaseAt}"></span>`}</div>
@@ -110,7 +116,7 @@ function showHome() {
     <section class="hero">
       ${latest ? art(latest.cover) : ''}
       <div>
-        <span class="eyebrow">${latest ? 'Latest release' : 'Artist'}</span>
+        <span class="eyebrow">${latest ? (isNew(latest) ? '<span class="new-dot big">NEW</span> Just dropped' : 'Latest release') : 'Artist'}</span>
         <h1>${latest ? esc(latest.title) : 'Finn Shapiro'}</h1>
         <p class="muted">${latest ? `Finn Shapiro · ${year(latest.releaseAt)} · ${latest.trackCount} songs` : `${state.released.length} albums · ${songs} songs`}</p>
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${latest ? `<button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a>` : ''}${canInstall() ? '<button class="chip" data-getapp>📲 Get the app</button>' : ''}${savedList().length ? '<a class="chip" href="#/downloads">⬇️ Your downloads</a>' : ''}</div>
@@ -121,6 +127,7 @@ function showHome() {
     <section class="shelf"><h2>Albums by Finn Shapiro</h2>
       ${state.released.length ? `<div class="grid">${state.released.map(albumCard).join('')}</div>` : '<p class="empty">No albums out yet — check back soon!</p>'}
     </section>
+    ${hasAbout() ? aboutCard() : ''}
     <div style="height:32px"></div>`;
   tickCountdowns();
 }
@@ -148,6 +155,7 @@ async function showAlbum(id) {
       <span class="acts">
         ${t.video ? `<button class="chip" data-video="${i}" title="Watch the music video">${ICONS.video} Video</button>` : ''}
         ${t.download ? `<a class="icon-btn" href="${esc(t.download)}" download="${esc(t.downloadName)}" title="Download" data-dl>${ICONS.download}</a>` : ''}
+        ${t.audio && !a.teaserOnly ? `${likeBtn(a.id, t.id)}<button class="icon-btn more-btn" data-more="${i}" title="More">${DOTS_SVG}</button>` : ''}
       </span>
       <span class="dur">${t.audio ? fmt(t.duration) : ''}</span>
     </div>`;
@@ -157,9 +165,10 @@ async function showAlbum(id) {
     main.innerHTML = `
       <div class="album-head" id="albumHead">${art(a.cover)}
         <div><span class="eyebrow">Coming soon</span><h1>${esc(a.title)}</h1>
-          <p><b>Finn Shapiro</b> · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}</p>
+          <p>${artistLink()} · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}</p>
           <div class="big-countdown" data-countdown="${a.releaseAt}"></div>
-          <p class="muted">Drops ${longDate(a.releaseAt)}</p></div>
+          <p class="muted">Drops ${longDate(a.releaseAt)}</p>
+          <div class="soon-actions"><button class="save-btn remind" id="albumRemind">⏰ Remind me</button><button class="save-btn" id="albumShare">${SHARE_SVG} Share</button></div></div>
       </div>
       <div class="album-body">
         ${a.tracks.length ? `<div class="tracks" style="padding-top:20px">
@@ -169,13 +178,15 @@ async function showAlbum(id) {
       </div>`;
     tint(a);
     tickCountdowns();
+    $('#albumRemind').onclick = e => remindMe(a, e.currentTarget);
+    $('#albumShare').onclick = () => shareThing(a);
     return;
   }
 
   main.innerHTML = `
     <div class="album-head" id="albumHead">${art(a.cover)}
       <div><span class="eyebrow">Album</span><h1>${esc(a.title)}</h1>
-        <p><b>Finn Shapiro</b> · ${year(a.releaseAt)} · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}, <span class="muted">${fmtLong(a.totalDuration)}</span></p>
+        <p>${artistLink()} · ${year(a.releaseAt)} · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}, <span class="muted">${fmtLong(a.totalDuration)}</span></p>
         <p class="muted" style="margin-top:6px;font-size:13px">${a.released ? 'Released' : 'Releases'} ${new Date(a.releaseAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</p></div>
     </div>
     <div class="album-body">
@@ -184,6 +195,7 @@ async function showAlbum(id) {
         <button class="big-play" id="albumPlay" title="Play">${ICONS.play}</button>
         <button class="ghost-icon ${state.shuffle ? 'on' : ''}" id="albumShuffle" title="Shuffle play">${ICONS.shuffle}</button>
         ${a.released && a.tracks.some(t => t.audio) ? '<button class="save-btn" id="albumSave"></button>' : ''}
+        <button class="save-btn" id="albumShare" title="Share this album">${SHARE_SVG} Share</button>
       </div>
       <div class="tracks">
         <div class="track-row head"><span style="text-align:center">#</span><span>Title</span><span></span><span class="dur">${ICONS.clock}</span></div>
@@ -200,12 +212,14 @@ async function showAlbum(id) {
     if (!a.tracks.some(t => t.audio)) alert('No songs are out yet — check back soon!');
   };
   if ($('#albumSave')) { paintSave(a); $('#albumSave').onclick = () => toggleSave(a); }
+  $('#albumShare').onclick = () => shareThing(a);
   $('#albumShuffle').onclick = () => {
     setShuffle(true);
     playAlbum(a, Math.floor(Math.random() * a.tracks.length));
   };
+  main.querySelectorAll('[data-more]').forEach(b => b.onclick = e => { e.stopPropagation(); trackMenu(b, a, a.tracks[+b.dataset.more]); });
   $$('.track-row[data-i]').forEach(row => row.addEventListener('click', e => {
-    if (e.target.closest('[data-dl]')) return;
+    if (e.target.closest('[data-dl], [data-like], [data-more]')) return;
     const i = +row.dataset.i;
     if (!a.tracks[i].audio) return;
     const vbtn = e.target.closest('[data-video]');
@@ -262,8 +276,16 @@ async function route(keepScroll) {
   document.body.classList.toggle('admin-mode', adminMode);
   $('#adminRoot').classList.toggle('hidden', !adminMode);
   if (adminMode) { audio.pause(); if (window.FTAdmin) window.FTAdmin.open(); return; }
-  const m = location.hash.match(/^#\/album\/([\w-]+)/);
-  if (m) await showAlbum(m[1]); else if (/^#\/downloads/.test(location.hash)) showDownloads(); else showHome();
+  const h = location.hash;
+  const m = h.match(/^#\/album\/([\w-]+)(?:\/t\/([\w-]+))?/);
+  const pl = h.match(/^#\/playlist\/([\w-]+)/);
+  if (m) { await showAlbum(m[1]); if (m[2]) flashTrack(m[2]); }
+  else if (/^#\/downloads/.test(h)) showDownloads();
+  else if (/^#\/library/.test(h)) showLibrary();
+  else if (/^#\/liked/.test(h)) showList('liked');
+  else if (pl) showList(pl[1]);
+  else if (/^#\/artist/.test(h)) showArtist();
+  else showHome();
   markNav();
   if (!keepScroll) main.scrollTop = 0;
 }
@@ -367,10 +389,13 @@ function renderNow() {
   link.href = `#/album/${t.albumId}`;
   document.title = `${t.title} · Finn Shapiro`;
   renderUpNext();
+  paintPlayerLike();
   if ('mediaSession' in navigator) {
+    const cover = t.cover ? new URL(t.cover, location.href).href : new URL('icon-512.png', location.href).href;
+    const type = /\.png/i.test(cover) ? 'image/png' : /\.webp/i.test(cover) ? 'image/webp' : 'image/jpeg';
     navigator.mediaSession.metadata = new MediaMetadata({
       title: t.title, artist: 'Finn Shapiro', album: t.albumTitle,
-      artwork: t.cover ? [{ src: new URL(t.cover, location.href).href, sizes: '512x512' }] : [],
+      artwork: ['96x96', '192x192', '256x256', '384x384', '512x512'].map(sizes => ({ src: cover, sizes, type })),
     });
   }
 }
@@ -388,6 +413,11 @@ $('#upNext').addEventListener('click', e => { const it = e.target.closest('[data
 
 function highlightPlaying() {
   const t = current();
+  $$('.track-row[data-key]').forEach(r => {
+    const on = !!t && r.dataset.key === `${t.albumId}:${t.id}`;
+    r.classList.toggle('playing', on);
+    r.classList.toggle('paused', on && audio.paused);
+  });
   $$('.track-row[data-tid]').forEach(r => {
     const on = !!t && r.dataset.tid === t.id && state.viewAlbum && state.viewAlbum.id === t.albumId;
     r.classList.toggle('playing', on);
@@ -528,7 +558,26 @@ if ('mediaSession' in navigator) {
   navigator.mediaSession.setActionHandler('pause', () => audio.pause());
   navigator.mediaSession.setActionHandler('nexttrack', () => next(false));
   navigator.mediaSession.setActionHandler('previoustrack', prev);
+  const safe = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* not supported */ } };
+  safe('seekto', d => { if (d.seekTime != null) audio.currentTime = d.seekTime; });
+  safe('seekbackward', d => { audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); });
+  safe('seekforward', d => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); });
+  safe('stop', () => audio.pause());
+  let lastPos = 0;
+  audio.addEventListener('timeupdate', () => {
+    if (!navigator.mediaSession.setPositionState || !isFinite(audio.duration) || Date.now() - lastPos < 1000) return;
+    lastPos = Date.now();
+    try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: audio.playbackRate || 1 }); } catch { /* ignore */ }
+  });
 }
+// keep the music going when the app is in the background (the muted video just catches up when you come back)
+audio.setAttribute('playsinline', '');
+audio.style.display = 'none';
+document.body.appendChild(audio);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') syncVideo(true);
+  else if (!video.paused) video.pause();
+});
 
 document.addEventListener('keydown', e => {
   if (e.target.closest('input, textarea, select') && e.target.type !== 'range') return;
@@ -651,8 +700,8 @@ $('#tabTheme').onclick = openThemes;
 $('#mBack').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };
 function markTabs() {
   const h = location.hash;
-  const dl = /^#\/downloads/.test(h), home = !dl && !/^#\/album\//.test(h);
-  $$('.tabbar [data-tab]').forEach(el => el.classList.toggle('active', (el.dataset.tab === 'dl' && dl) || (el.dataset.tab === 'home' && home)));
+  const lib = /^#\/(library|liked|playlist|downloads)/.test(h), home = !lib && !/^#\/(album|artist)\//.test(h) && !/^#\/artist/.test(h);
+  $$('.tabbar [data-tab]').forEach(el => el.classList.toggle('active', (el.dataset.tab === 'lib' && lib) || (el.dataset.tab === 'home' && home)));
   $('#mBack').classList.toggle('hidden', home);
 }
 window.addEventListener('hashchange', markTabs);
@@ -767,4 +816,267 @@ function showDownloads() {
       </section>`;
     markNav();
   });
+}
+
+/* ======================= small icons ======================= */
+const HEART_SVG = '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.1 5.2 3 1.6-1.9 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>';
+const HEART_LINE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.3-8.9-8.6C1.7 8.2 3.6 5 6.9 5c2 0 3.4 1 5.1 2.9C13.7 6 15.1 5 17.1 5c3.3 0 5.2 3.2 3.8 6.4C19 15.7 12 20 12 20z"/></svg>';
+const SHARE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M8 10H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/></svg>';
+const DOTS_SVG = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+
+/* ======================= NEW tags ======================= */
+function isNew(a) { const age = serverNow() - new Date(a.releaseAt).getTime(); return a.released && age >= 0 && age < 14 * 864e5; }
+
+/* ======================= little pop-up menu ======================= */
+function closeMenu() { const m = $('#popMenu'); if (m) m.remove(); }
+function openMenu(anchor, items, title) {
+  closeMenu();
+  const m = document.createElement('div');
+  m.id = 'popMenu'; m.className = 'pop-menu';
+  m.innerHTML = (title ? `<div class="pm-title">${title}</div>` : '') +
+    items.map((it, i) => it ? `<button data-mi="${i}" ${it.danger ? 'class="danger"' : ''}>${it.icon ? `<span class="pm-ic">${it.icon}</span>` : ''}${esc(it.label)}</button>` : '<hr>').join('') +
+    '<button class="pm-cancel" data-mi="x">Cancel</button>';
+  document.body.appendChild(m);
+  if (!matchMedia('(max-width: 760px)').matches && anchor) {
+    const r = anchor.getBoundingClientRect();
+    m.style.top = Math.min(window.innerHeight - m.offsetHeight - 10, r.bottom + 6) + 'px';
+    m.style.left = Math.max(10, Math.min(window.innerWidth - m.offsetWidth - 10, r.right - m.offsetWidth)) + 'px';
+  }
+  m.onclick = e => {
+    const b = e.target.closest('[data-mi]'); if (!b) return;
+    closeMenu();
+    if (b.dataset.mi !== 'x') items[+b.dataset.mi].run();
+  };
+  setTimeout(() => document.addEventListener('click', function off(e) { if (!e.target.closest('#popMenu')) { closeMenu(); document.removeEventListener('click', off, true); } }, true));
+}
+
+/* ======================= likes & playlists (saved on this device) ======================= */
+function lib() {
+  try { const x = JSON.parse(localStorage.ftLib || '{}'); return { liked: x.liked || [], playlists: x.playlists || [] }; }
+  catch { return { liked: [], playlists: [] }; }
+}
+function saveLib(L) { localStorage.ftLib = JSON.stringify(L); }
+const keyOf = (a, t) => `${a}:${t}`;
+function isLiked(a, t) { return lib().liked.some(x => x.a === a && x.t === t); }
+function toggleLike(a, t) {
+  const L = lib();
+  const on = isLiked(a, t);
+  L.liked = on ? L.liked.filter(x => !(x.a === a && x.t === t)) : [{ a, t, at: Date.now() }].concat(L.liked);
+  saveLib(L);
+  $$(`[data-like="${keyOf(a, t)}"]`).forEach(b => paintLike(b, !on));
+  paintPlayerLike();
+  if (!on) toast('💗 Added to Liked Songs');
+  if (/^#\/liked/.test(location.hash) || /^#\/library/.test(location.hash)) route(true);
+}
+function likeBtn(a, t) {
+  const on = isLiked(a, t);
+  return `<button class="icon-btn like-btn ${on ? 'on' : ''}" data-like="${keyOf(a, t)}" title="${on ? 'Remove from Liked Songs' : 'Like'}">${on ? HEART_SVG : HEART_LINE_SVG}</button>`;
+}
+function paintLike(b, on) { b.classList.toggle('on', on); b.innerHTML = on ? HEART_SVG : HEART_LINE_SVG; b.title = on ? 'Remove from Liked Songs' : 'Like'; }
+function paintPlayerLike() {
+  const t = current(), b = $('#pLike');
+  b.classList.toggle('hidden', !t);
+  if (t) { b.dataset.like = keyOf(t.albumId, t.id); paintLike(b, isLiked(t.albumId, t.id)); }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-like]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const [a, t] = b.dataset.like.split(':');
+  toggleLike(a, t);
+}, true);
+
+function newPlaylist(name) {
+  const L = lib();
+  const pl = { id: Math.random().toString(36).slice(2, 10), name: name || `My playlist #${L.playlists.length + 1}`, items: [], at: Date.now() };
+  L.playlists.push(pl); saveLib(L);
+  return pl;
+}
+function addToPlaylist(pid, a, t) {
+  const L = lib(); const pl = L.playlists.find(x => x.id === pid); if (!pl) return;
+  if (pl.items.some(x => x.a === a && x.t === t)) { toast(`Already in "${pl.name}"`); return; }
+  pl.items.push({ a, t }); saveLib(L);
+  toast(`➕ Added to "${pl.name}"`);
+}
+function pickPlaylist(anchor, a, t) {
+  const L = lib();
+  openMenu(anchor, [
+    { label: 'New playlist…', icon: '＋', run: () => { const n = prompt('Name your playlist:', `My playlist #${L.playlists.length + 1}`); if (n === null) return; const pl = newPlaylist(n.trim()); addToPlaylist(pl.id, a, t); } },
+    ...L.playlists.map(pl => ({ label: pl.name, icon: '🎶', run: () => addToPlaylist(pl.id, a, t) })),
+  ], 'Add to playlist');
+}
+function trackMenu(anchor, a, t, extra) {
+  const liked = isLiked(a.id, t.id);
+  openMenu(anchor, [
+    { label: liked ? 'Remove from Liked Songs' : 'Like', icon: liked ? '💔' : '💗', run: () => toggleLike(a.id, t.id) },
+    { label: 'Add to playlist', icon: '➕', run: () => pickPlaylist(anchor, a.id, t.id) },
+    { label: 'Share song', icon: '📤', run: () => shareThing(a, t) },
+    { label: 'Go to album', icon: '💿', run: () => { location.hash = `#/album/${a.id}`; } },
+    ...(extra || []),
+  ], esc(t.title));
+}
+
+// turn saved {a, t} pairs into songs we can show and play (skips anything not out / removed)
+function resolveItems(items) {
+  return items.map(x => {
+    const a = getAlbum(x.a);
+    const t = a && !a.teaserOnly && a.tracks.find(y => y.id === x.t && y.audio);
+    return t ? { ...t, albumId: a.id, albumTitle: a.title, cover: a.cover, album: a } : null;
+  }).filter(Boolean);
+}
+function playItems(list, i) {
+  let q = list;
+  if (!navigator.onLine) q = list.filter(t => isSaved(t.audio));
+  if (!q.length) { toast("You're offline — download the albums to play them without internet."); return; }
+  const start = list[i] || q[0];
+  state.queue = q.map(t => ({ ...t }));
+  loadTrack(Math.max(0, state.queue.findIndex(t => t.albumId === start.albumId && t.id === start.id)), true);
+}
+
+function showLibrary() {
+  state.viewAlbum = null;
+  const L = lib();
+  const liked = resolveItems(L.liked);
+  const dls = savedList().length;
+  const tile = (href, icon, title, sub, cls = '') => `<a class="lib-tile ${cls}" href="${href}"><span class="lib-ic">${icon}</span><span><b>${esc(title)}</b><small>${sub}</small></span></a>`;
+  main.innerHTML = `
+    <section class="shelf" style="padding-top:28px">
+      <h2>📚 Your Library</h2>
+      <p class="muted" style="margin:-6px 0 18px">Saved on this device.</p>
+      <div class="lib-grid">
+        ${tile('#/liked', '💗', 'Liked Songs', `${liked.length} song${liked.length === 1 ? '' : 's'}`, 'liked')}
+        ${tile('#/downloads', '⬇️', 'Downloads', dls ? `${dls} song${dls === 1 ? '' : 's'} saved` : 'Play without internet')}
+        ${L.playlists.map(pl => { const n = resolveItems(pl.items).length; return tile(`#/playlist/${pl.id}`, '🎶', pl.name, `Playlist · ${n} song${n === 1 ? '' : 's'}`); }).join('')}
+        <button class="lib-tile new" id="libNew"><span class="lib-ic">＋</span><span><b>New playlist</b><small>Make your own mix</small></span></button>
+      </div>
+    </section>`;
+  $('#libNew').onclick = () => { const n = prompt('Name your playlist:', `My playlist #${L.playlists.length + 1}`); if (n === null) return; const pl = newPlaylist(n.trim()); location.hash = `#/playlist/${pl.id}`; };
+  markNav();
+}
+
+function showList(which) {
+  state.viewAlbum = null;
+  const L = lib();
+  const isLikedList = which === 'liked';
+  const pl = isLikedList ? null : L.playlists.find(x => x.id === which);
+  if (!isLikedList && !pl) { main.innerHTML = '<div class="empty-page"><h2>Playlist not found</h2><p><a class="chip" href="#/library">Back to your library</a></p></div>'; return; }
+  const list = resolveItems(isLikedList ? L.liked : pl.items);
+  const total = list.reduce((n, t) => n + (t.duration || 0), 0);
+  const rows = list.map((t, i) => `<div class="track-row with-art" data-li="${i}" data-key="${keyOf(t.albumId, t.id)}">
+      <span class="num"><span class="n">${i + 1}</span><span class="pi">${ICONS.play}</span><span class="eq"><i></i><i></i><i></i></span></span>
+      <span class="t">${art(t.cover)}<span><b>${esc(t.title)}</b><small>${isSaved(t.audio) ? '<span class="saved-dot">↓</span>' : ''}${esc(t.albumTitle)}</small></span></span>
+      <span class="acts">${likeBtn(t.albumId, t.id)}<button class="icon-btn more-btn" data-lmore="${i}" title="More">${DOTS_SVG}</button></span>
+      <span class="dur">${fmt(t.duration)}</span>
+    </div>`).join('');
+  main.innerHTML = `
+    <div class="album-head list-head" id="albumHead">
+      <div class="art list-art ${isLikedList ? 'liked' : ''}">${isLikedList ? HEART_SVG : '🎶'}</div>
+      <div><span class="eyebrow">${isLikedList ? 'Your songs' : 'Playlist'}</span><h1>${esc(isLikedList ? 'Liked Songs' : pl.name)}</h1>
+        <p>${list.length} song${list.length === 1 ? '' : 's'}${total ? `, <span class="muted">${fmtLong(total)}</span>` : ''}</p></div>
+    </div>
+    <div class="album-body">
+      <div class="album-actions">
+        ${list.length ? `<button class="big-play" id="listPlay" title="Play">${ICONS.play}</button><button class="ghost-icon ${state.shuffle ? 'on' : ''}" id="listShuffle" title="Shuffle play">${ICONS.shuffle}</button>` : ''}
+        ${pl ? '<button class="save-btn" id="plRename">✏️ Rename</button><button class="save-btn danger-line" id="plDelete">🗑 Delete</button>' : ''}
+      </div>
+      ${list.length ? `<div class="tracks">${rows}</div>` : `<p class="empty">${isLikedList ? 'Tap the ♡ next to any song to save it here.' : 'Tap ⋯ next to any song and choose <b>Add to playlist</b>.'}</p>`}
+    </div>`;
+  highlightPlaying();
+  if (list.length) {
+    $('#listPlay').onclick = () => playItems(list, state.shuffle ? Math.floor(Math.random() * list.length) : 0);
+    $('#listShuffle').onclick = () => { setShuffle(true); playItems(list, Math.floor(Math.random() * list.length)); };
+  }
+  if (pl) {
+    $('#plRename').onclick = () => { const n = prompt('New name:', pl.name); if (!n || !n.trim()) return; const L2 = lib(); L2.playlists.find(x => x.id === pl.id).name = n.trim(); saveLib(L2); showList(pl.id); };
+    $('#plDelete').onclick = () => { if (!confirm(`Delete the playlist "${pl.name}"? The songs stay on Finn Tunes.`)) return; const L2 = lib(); L2.playlists = L2.playlists.filter(x => x.id !== pl.id); saveLib(L2); location.hash = '#/library'; };
+  }
+  main.querySelectorAll('[data-lmore]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const t = list[+b.dataset.lmore];
+    trackMenu(b, t.album, t, pl ? [{ label: 'Remove from this playlist', icon: '✕', danger: true, run: () => {
+      const L2 = lib(); const p2 = L2.playlists.find(x => x.id === pl.id);
+      p2.items = p2.items.filter(x => !(x.a === t.albumId && x.t === t.id)); saveLib(L2); showList(pl.id);
+    } }] : []);
+  });
+  $$('.track-row[data-li]').forEach(row => row.addEventListener('click', e => {
+    if (e.target.closest('[data-like], [data-lmore]')) return;
+    const i = +row.dataset.li, t = list[i], cur = current();
+    if (cur && cur.albumId === t.albumId && cur.id === t.id) return togglePlay();
+    playItems(list, i);
+  }));
+  markNav();
+}
+
+/* ======================= share ======================= */
+function siteBase() { return location.origin + location.pathname.replace(/[^/]*$/, ''); }
+async function shareThing(a, t) {
+  const url = siteBase() + 's/' + a.id + (t ? '-' + t.id : '') + '.html';
+  const title = t ? `${t.title} — Finn Shapiro` : `${a.title} — Finn Shapiro`;
+  if (navigator.share) {
+    try { await navigator.share({ title, text: t ? `Listen to "${t.title}" by Finn Shapiro 🎵` : `Listen to "${a.title}" by Finn Shapiro 🎵`, url }); } catch { /* closed */ }
+    return;
+  }
+  try { await navigator.clipboard.writeText(url); toast('🔗 Link copied — paste it anywhere!'); }
+  catch { prompt('Copy this link:', url); }
+}
+function flashTrack(tid) {
+  const row = main.querySelector(`.track-row[data-tid="${tid}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  row.classList.add('flash');
+  setTimeout(() => row.classList.remove('flash'), 2600);
+}
+
+/* ======================= remind me (calendar alarm) ======================= */
+function remindMe(a, anchor) {
+  const start = new Date(a.releaseAt), end = new Date(start.getTime() + 30 * 6e4);
+  const z = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const url = siteBase() + '#/album/' + a.id;
+  const what = `🎵 Finn Shapiro – "${a.title}" is out!`;
+  const icsText = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Finn Tunes//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+    `UID:${a.id}@finn-tunes`, `DTSTAMP:${z(new Date())}`, `DTSTART:${z(start)}`, `DTEND:${z(end)}`,
+    `SUMMARY:${what.replace(/[,;]/g, '\\$&')}`, `DESCRIPTION:Listen on Finn Tunes: ${url}`, `URL:${url}`,
+    'BEGIN:VALARM', 'TRIGGER:-PT1H', 'ACTION:DISPLAY', `DESCRIPTION:"${a.title}" drops in 1 hour!`, 'END:VALARM',
+    'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', `DESCRIPTION:"${a.title}" is out now!`, 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const apple = () => {
+    if (isIOS()) { location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(icsText); return; }
+    const b = new Blob([icsText], { type: 'text/calendar' });
+    const l = document.createElement('a'); l.href = URL.createObjectURL(b); l.download = `${a.title} drop.ics`; l.click();
+    toast('📅 Open the file to add it to your calendar');
+  };
+  const google = () => window.open(`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(what)}&dates=${z(start)}/${z(end)}&details=${encodeURIComponent('Listen on Finn Tunes: ' + url)}`, '_blank');
+  openMenu(anchor, [
+    { label: isIOS() ? 'Add to my iPhone/iPad calendar' : 'Apple / Outlook calendar', icon: '📅', run: apple },
+    { label: 'Google Calendar', icon: '🗓️', run: google },
+  ], `Remind me when "${esc(a.title)}" drops`);
+}
+
+/* ======================= artist page ======================= */
+function hasAbout() { return !!(state.about && (state.about.photo || (state.about.bio || '').trim())); }
+function artistLink() { return hasAbout() ? '<a class="artist-link" href="#/artist"><b>Finn Shapiro</b></a>' : '<b>Finn Shapiro</b>'; }
+const bioHTML = t => esc(t || '').split(/\n{2,}/).map(p => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
+function aboutCard() {
+  const ab = state.about;
+  const short = (ab.bio || '').trim().split(/\n/)[0].slice(0, 220);
+  return `<section class="shelf"><h2>About</h2>
+    <a class="about-card" href="#/artist">
+      ${ab.photo ? `<img class="about-photo" src="${esc(ab.photo)}" alt="Finn Shapiro">` : '<div class="about-photo">♪</div>'}
+      <div><b>Finn Shapiro</b>${short ? `<p class="muted">${esc(short)}${(ab.bio || '').trim().length > short.length ? '…' : ''}</p>` : ''}<span class="chip">Read more</span></div>
+    </a></section>`;
+}
+function showArtist() {
+  state.viewAlbum = null;
+  if (!hasAbout()) { showHome(); return; }
+  const ab = state.about;
+  main.innerHTML = `
+    <div class="artist-head">
+      ${ab.photo ? `<img class="artist-photo" src="${esc(ab.photo)}" alt="Finn Shapiro">` : '<div class="artist-photo">♪</div>'}
+      <div><span class="eyebrow">Artist</span><h1>Finn Shapiro</h1>
+        <p class="muted">${state.released.length} album${state.released.length === 1 ? '' : 's'} · ${state.released.reduce((n, a) => n + a.trackCount, 0)} songs</p></div>
+    </div>
+    ${(ab.bio || '').trim() ? `<section class="shelf"><h2>About</h2><div class="bio">${bioHTML(ab.bio)}</div></section>` : ''}
+    ${state.released.length ? `<section class="shelf"><h2>Albums</h2><div class="grid">${state.released.map(albumCard).join('')}</div></section>` : ''}
+    <div style="height:32px"></div>`;
+  markNav();
 }

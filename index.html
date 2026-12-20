@@ -6,20 +6,23 @@
   <title>Finn Tunes</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎵</text></svg>">
   <meta name="theme-color" content="#08080b">
+  <meta property="og:title" content="Finn Tunes">
+  <meta property="og:description" content="Music by Finn Shapiro">
+  <meta property="og:image" content="https://qwerty-ally.github.io/finn-tunes/icon-512.png">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Finn Tunes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script src="themes.js?v=mxwaidrc"></script>
-  <link rel="stylesheet" href="style.css?v=mxwaidrc">
+  <script src="themes.js?v=mxwaxk26"></script>
+  <link rel="stylesheet" href="style.css?v=mxwaxk26">
 </head>
 <body class="site">
   <div class="app">
     <aside class="sidebar">
       <a href="#/" class="logo"><span class="logo-mark">♪</span> Finn Tunes</a>
-      <nav class="nav"><a href="#/" id="navHome" data-icon="home">Home</a><a href="#/downloads" id="navDl">⬇️&nbsp; Downloads</a></nav>
+      <nav class="nav"><a href="#/" id="navHome" data-icon="home">Home</a><a href="#/library" id="navLib">📚&nbsp; Your Library</a><a href="#/downloads" id="navDl">⬇️&nbsp; Downloads</a><a href="#/artist" id="navArtist" class="hidden">👤&nbsp; About Finn</a></nav>
       <div class="side-grow">
         <h4 class="side-h">Albums</h4>
         <div id="sideAlbums"></div>
@@ -69,6 +72,7 @@
     <div class="p-left">
       <div id="pCover"></div>
       <div class="meta"><b id="pTitle">Nothing playing</b><small>Finn Shapiro</small></div>
+      <button class="like-btn hidden" id="pLike" title="Like"></button>
     </div>
     <div class="p-center">
       <div class="controls">
@@ -92,16 +96,16 @@
     </div>
   </footer>
 
-  <script src="icons.js?v=mxwaidrc"></script>
+  <script src="icons.js?v=mxwaxk26"></script>
   <div id="adminRoot" class="hidden"></div>
   <nav class="tabbar">
     <a href="#/" data-tab="home"><span class="ti">🏠</span>Home</a>
-    <a href="#/downloads" data-tab="dl"><span class="ti">⬇️</span>Downloads</a>
+    <a href="#/library" data-tab="lib"><span class="ti">📚</span>Library</a>
     <button id="tabTheme"><span class="ti">🎨</span>Theme</button>
     <button class="hidden" id="tabApp" data-getapp><span class="ti">📲</span>Get app</button>
   </nav>
   <div class="modal hidden" id="themeModal"></div>
-  <script src="app.js?v=mxwaidrc"></script>
-  <script src="admin.js?v=mxwaidrc"></script>
+  <script src="app.js?v=mxwaxk26"></script>
+  <script src="admin.js?v=mxwaxk26"></script>
 </body>
 </html>

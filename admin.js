@@ -113,6 +113,7 @@
       for (const path of A.deletes) tree.push({ path, mode: '100644', type: 'blob', sha: null });
       tree.push({ path: 'data/albums.json', mode: '100644', type: 'blob', content: JSON.stringify(A.data, null, 2) + '\n' });
       for (const [path, content] of Object.entries(A.extra)) tree.push({ path, mode: '100644', type: 'blob', content });
+      for (const { path, content } of sharePages()) tree.push({ path, mode: '100644', type: 'blob', content });
       const newTree = await gh('git/trees', { method: 'POST', body: { base_tree: baseCommit.tree.sha, tree } });
       const commit = await gh('git/commits', { method: 'POST', body: { message, tree: newTree.sha, parents: [base] } });
       await gh(`git/refs/heads/${A.branch}`, { method: 'PATCH', body: { sha: commit.sha } });
@@ -314,11 +315,14 @@
       <div class="panel" id="ftNew"></div>
       <h2 class="section-h">Your albums</h2>
       <div id="ftList"></div>
+      <h2 class="section-h">About you</h2>
+      <div class="panel" id="ftAbout"></div>
       <h2 class="section-h">Site theme</h2>
       <div class="panel" id="ftTheme"></div>
       <div class="pub-bar hidden" id="ftBar"></div>`);
     newAlbumForm(document.getElementById('ftNew'));
     themePanel();
+    aboutPanel();
     const up = document.getElementById('ftSiteUp');
     if (up) up.onclick = async () => {
       const msg = document.getElementById('ftSiteMsg');
@@ -335,7 +339,12 @@
           if (!r.ok) throw new Error('Could not read ' + f);
           let text = await r.text();
           // stamp a new version on the page's files so browsers fetch the update right away
-          if (f === 'index.html') text = text.replace(/\?v=[\w]+/g, '?v=' + Date.now().toString(36));
+          if (f === 'index.html') {
+            text = text.replace(/\?v=[\w]+/g, '?v=' + Date.now().toString(36));
+            const owner = A.owner.toLowerCase();
+            const base = A.repo.toLowerCase() === `${owner}.github.io` ? `https://${owner}.github.io/` : `https://${owner}.github.io/${A.repo}/`;
+            text = text.replace(/<meta property="og:image" content="[^"]*">/, `<meta property="og:image" content="${base}icon-512.png">`);
+          }
           A.extra[f] = text;
         }
         msg.textContent = '';
@@ -368,11 +377,71 @@
     if (d) d.onclick = () => {
       if (!confirm('Undo every change since you last published?')) return;
       A.data = clone(A.published); A.files.clear(); A.deletes.clear(); A.extra = {};
-      FTTheme.preview(A.data.theme || FTTheme.siteDefault); themePanel();
+      FTTheme.preview(A.data.theme || FTTheme.siteDefault); themePanel(); aboutPanel();
       renderList(); renderBar();
     };
     const h = document.getElementById('ftHideBar');
     if (h) h.onclick = () => renderBar();
+  }
+
+  /* ---------------- about you (photo + bio) ---------------- */
+  function aboutPanel() {
+    const box = document.getElementById('ftAbout');
+    if (!box) return;
+    const ab = A.data.about || {};
+    box.innerHTML = `
+      <p class="hint" style="margin:0 0 14px">Shows on your artist page and at the bottom of the home page. Press Publish to save.</p>
+      <div class="about-edit">
+        <label class="photo-drop" title="Click to pick a photo">
+          ${ab.photo ? `<img src="${esc(src(ab.photo))}" alt="">` : '<span>📷<br><small>Add photo</small></span>'}
+          <input type="file" accept="image/*" id="abPhoto" hidden>
+        </label>
+        <label class="f" style="flex:1">Bio <span class="hint">Tell fans about you. Leave an empty line between paragraphs.</span>
+          <textarea id="abBio" rows="6" placeholder="Hi, I'm Finn…">${esc(ab.bio || '')}</textarea></label>
+      </div>
+      ${ab.photo ? '<button class="btn small danger" id="abRemove" type="button" style="margin-top:10px">Remove photo</button>' : ''}`;
+    box.querySelector('#abPhoto').onchange = e => {
+      const f = e.target.files[0];
+      if (!f || tooBig(f)) return;
+      A.data.about = A.data.about || {};
+      unstage(A.data.about.photo);
+      A.data.about.photo = stage(f, 'artist');
+      aboutPanel(); renderBar();
+    };
+    box.querySelector('#abBio').oninput = e => { A.data.about = A.data.about || {}; A.data.about.bio = e.target.value; renderBar(); };
+    const rm = box.querySelector('#abRemove');
+    if (rm) rm.onclick = () => { unstage(A.data.about.photo); A.data.about.photo = null; aboutPanel(); renderBar(); };
+  }
+
+  /* ---------------- share pages (link previews with the cover) ---------------- */
+  function sharePages() {
+    if (!A.owner || !A.repo) return [];
+    const owner = A.owner.toLowerCase();
+    const base = A.repo.toLowerCase() === `${owner}.github.io` ? `https://${owner}.github.io/` : `https://${owner}.github.io/${A.repo}/`;
+    const page = (id, title, desc, img, target) => `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>${esc(title)}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta property="og:site_name" content="Finn Tunes">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(desc)}">
+${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta property="og:image" content="${base}icon-512.png">`}
+<meta property="og:type" content="music.album">
+<meta property="og:url" content="${base}s/${id}.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="refresh" content="0;url=../${target}">
+<script>location.replace('../${target}');</script>
+</head><body style="font-family:sans-serif;text-align:center;padding:40px"><a href="../${target}">Open ${esc(title)} on Finn Tunes</a></body></html>
+`;
+    const out = [];
+    for (const a of A.data.albums) {
+      if (!isOut(a) && !a.teaser) continue; // keep secret albums secret
+      const when = isOut(a) ? 'Album by Finn Shapiro · Listen on Finn Tunes' : `New album by Finn Shapiro · Drops ${new Date(a.releaseAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}`;
+      out.push({ path: `s/${a.id}.html`, content: page(a.id, `${a.title} — Finn Shapiro`, when, a.cover, `#/album/${a.id}`) });
+      if (!isOut(a)) continue;
+      for (const t of a.tracks) if (t.audio) out.push({ path: `s/${a.id}-${t.id}.html`, content: page(`${a.id}-${t.id}`, `${t.title} — Finn Shapiro`, `Song by Finn Shapiro · from "${a.title}"`, a.cover, `#/album/${a.id}/t/${t.id}`) });
+    }
+    return out;
   }
 
   /* ---------------- site theme ---------------- */
