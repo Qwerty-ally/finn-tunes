@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Finn Tunes</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎵</text></svg>">
   <meta name="theme-color" content="#08080b">
@@ -12,8 +12,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Finn Tunes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script src="themes.js?v=mxw9y5lf"></script>
-  <link rel="stylesheet" href="style.css?v=mxw9y5lf">
+  <script src="themes.js?v=mxwab3f9"></script>
+  <link rel="stylesheet" href="style.css?v=mxwab3f9">
 </head>
 <body class="site">
   <div class="app">
@@ -28,6 +28,10 @@
       <button class="theme-btn" id="themeBtn" title="Change theme"><span class="theme-dot"></span><span>Theme: <b id="themeName"></b></span></button>
     </aside>
 
+    <header class="m-top">
+      <button class="m-back hidden" id="mBack" aria-label="Back">‹</button>
+      <a href="#/" class="m-logo"><span class="logo-mark">♪</span> Finn Tunes</a>
+    </header>
     <main class="main" id="main"></main>
     <button class="theme-fab" id="themeFab" title="Change theme">🎨</button>
 
@@ -55,6 +59,12 @@
     </aside>
   </div>
 
+  <div class="app-banner hidden" id="appBanner">
+    <img src="icon-192.png" alt="">
+    <div><b>Get the Finn Tunes app</b><small>Free · takes 10 seconds</small></div>
+    <button class="ab-go" data-getapp>Show me</button>
+    <button class="ab-x" id="appBannerX" aria-label="Close">✕</button>
+  </div>
   <footer class="player">
     <div class="p-left">
       <div id="pCover"></div>
@@ -82,10 +92,16 @@
     </div>
   </footer>
 
-  <script src="icons.js?v=mxw9y5lf"></script>
+  <script src="icons.js?v=mxwab3f9"></script>
   <div id="adminRoot" class="hidden"></div>
+  <nav class="tabbar">
+    <a href="#/" data-tab="home"><span class="ti">🏠</span>Home</a>
+    <a href="#/downloads" data-tab="dl"><span class="ti">⬇️</span>Downloads</a>
+    <button id="tabTheme"><span class="ti">🎨</span>Theme</button>
+    <button class="hidden" id="tabApp" data-getapp><span class="ti">📲</span>Get app</button>
+  </nav>
   <div class="modal hidden" id="themeModal"></div>
-  <script src="app.js?v=mxw9y5lf"></script>
-  <script src="admin.js?v=mxw9y5lf"></script>
+  <script src="app.js?v=mxwab3f9"></script>
+  <script src="admin.js?v=mxwab3f9"></script>
 </body>
 </html>

@@ -116,6 +116,7 @@ function showHome() {
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${latest ? `<button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a>` : ''}${canInstall() ? '<button class="chip" data-getapp>📲 Get the app</button>' : ''}${savedList().length ? '<a class="chip" href="#/downloads">⬇️ Your downloads</a>' : ''}</div>
       </div>
     </section>
+    ${!navigator.onLine ? `<a class="offline-note" href="#/downloads">📴 You're offline. Your <b>downloads</b> still play →</a>` : ''}
     ${state.upcoming.length ? `<section class="shelf"><h2>Coming soon</h2><div class="grid">${state.upcoming.map(albumCard).join('')}</div></section>` : ''}
     <section class="shelf"><h2>Albums by Finn Shapiro</h2>
       ${state.released.length ? `<div class="grid">${state.released.map(albumCard).join('')}</div>` : '<p class="empty">No albums out yet — check back soon!</p>'}
@@ -281,7 +282,11 @@ main.addEventListener('click', async e => {
 function current() { return state.queue[state.index]; }
 
 function playAlbum(a, i = 0, video) {
-  const playable = (a.tracks || []).filter(t => t.audio);
+  let playable = (a.tracks || []).filter(t => t.audio);
+  if (!navigator.onLine) {
+    playable = playable.filter(t => isSaved(t.audio));
+    if (!playable.length) { toast("You're offline — download this album to play it without internet."); return; }
+  }
   if (!playable.length) return;
   const startId = a.tracks[i] && a.tracks[i].audio ? a.tracks[i].id : playable[0].id;
   state.queue = playable.map(t => ({ ...t, albumId: a.id, albumTitle: a.title, cover: a.cover }));
@@ -295,7 +300,8 @@ function loadTrack(i, autoplay = true) {
   if (!t) return;
   state.index = i;
   audio.dataset.fallback = '';
-  if (!navigator.onLine && isSaved(t.audio)) playSaved(t, autoplay);
+  const helper = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if (!helper && !navigator.onLine && isSaved(t.audio)) playSaved(t, autoplay);
   else { audio.src = t.audio; if (autoplay) audio.play().catch(() => {}); }
   renderNow();
   applyMode();
@@ -571,37 +577,89 @@ loadAlbums().catch(() => { state.all = []; state.released = []; state.upcoming =
 var installEvt = null;
 function isStandalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
 function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
-function canInstall() { return !isStandalone() && (!!installEvt || isIOS()); }
+function isIPad() { return /ipad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function isAndroid() { return /android/i.test(navigator.userAgent); }
+function inAppBrowser() { return /FBAN|FBAV|Instagram|Snapchat|TikTok|musical_ly|Bytedance|Line\/|Twitter/i.test(navigator.userAgent); }
+function canInstall() { return !isStandalone() && (!!installEvt || isIOS() || isAndroid()); }
 function refreshAppBtn() {
-  $('#appBtn').classList.toggle('hidden', !canInstall());
+  const can = canInstall();
+  $('#appBtn').classList.toggle('hidden', !can);
+  $('#tabApp').classList.toggle('hidden', !can);
+  const bigNoTouch = matchMedia('(min-width: 761px)').matches && !matchMedia('(pointer: coarse)').matches;
+  $('#appBanner').classList.toggle('hidden', !can || localStorage.ftAppHide === '1' || bigNoTouch);
+  document.body.classList.toggle('has-banner', !$('#appBanner').classList.contains('hidden') && matchMedia('(max-width: 760px)').matches);
   if (!state.viewAlbum && document.querySelector('.hero') && !location.hash.startsWith('#admin')) {
-    const has = !!document.querySelector('[data-getapp]');
-    if (has !== canInstall()) showHome();
+    const has = !!document.querySelector('[data-getapp]:not(#tabApp):not(.ab-go)');
+    if (has !== can) showHome();
   }
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; refreshAppBtn(); });
-window.addEventListener('appinstalled', () => { installEvt = null; refreshAppBtn(); });
+window.addEventListener('appinstalled', () => { installEvt = null; localStorage.ftAppHide = '1'; refreshAppBtn(); });
+$('#appBannerX').onclick = () => { localStorage.ftAppHide = '1'; refreshAppBtn(); };
+
+const SHARE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M8 10H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/></svg>';
+const ADD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>';
+const DOTS_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
+
+function step(n, text, pic) {
+  return `<div class="ga-step"><span class="ga-n">${n}</span><div class="ga-text">${text}</div>${pic ? `<div class="ga-pic">${pic}</div>` : ''}</div>`;
+}
 async function getApp() {
-  if (installEvt) {
+  if (installEvt) { // Android / computer: the phone does it in one tap
     installEvt.prompt();
-    await installEvt.userChoice.catch(() => {});
-    installEvt = null; refreshAppBtn();
+    const r = await installEvt.userChoice.catch(() => ({}));
+    installEvt = null;
+    if (r && r.outcome === 'accepted') { localStorage.ftAppHide = '1'; toast('🎉 Finn Tunes is on your home screen!'); }
+    refreshAppBtn();
     return;
   }
+  let body;
+  if (inAppBrowser()) {
+    body = `<p class="ga-lead">First, open this page in your phone's normal web browser.</p>
+      ${step(1, `Tap the <b>⋯</b> or <b>⋮</b> button in the corner of this screen.`, `<span class="ga-big">⋯</span>`)}
+      ${step(2, `Tap <b>Open in browser</b> (or <b>Open in Safari</b>).`)}
+      ${step(3, `Then tap <b>📲 Get the app</b> again.`)}`;
+  } else if (isIOS()) {
+    body = `<p class="ga-lead">Just 3 taps. You only do this once.</p>
+      ${step(1, isIPad()
+        ? `Tap the <b>Share</b> button. It looks like this. It's at the <b>top right</b> of your screen, next to the web address <span class="muted">(on some iPads tap <b>⋯</b> first)</span>.`
+        : `Tap the <b>Share</b> button. It looks like this. It's at the bottom of your screen <span class="muted">(on some iPhones tap <b>⋯</b> first)</span>.`, `<span class="ga-icon">${SHARE_ICON}</span>`)}
+      ${step(2, `Scroll down a little and tap <b>Add to Home Screen</b>.`, `<span class="ga-row"><span>Add to Home Screen</span><span class="ga-icon sm">${ADD_ICON}</span></span>`)}
+      ${step(3, `Tap <b>Add</b> in the top corner. Done! 🎉`, `<span class="ga-addbtn">Add</span>`)}
+      ${isIPad() ? '' : '<div class="ga-arrow" aria-hidden="true">⬇</div>'}`;
+  } else {
+    body = `<p class="ga-lead">Just 2 taps. You only do this once.</p>
+      ${step(1, `Tap the <b>menu</b> button. It looks like this. It's in the top corner of your screen.`, `<span class="ga-icon">${DOTS_ICON}</span>`)}
+      ${step(2, `Tap <b>Add to Home screen</b> or <b>Install app</b>. Done! 🎉`, `<span class="ga-row"><span>Install app</span><span class="ga-icon sm">${ADD_ICON}</span></span>`)}`;
+  }
   const modal = $('#themeModal');
-  modal.innerHTML = `<div class="modal-card">
-      <div class="modal-head"><h3>📲 Get the Finn Tunes app</h3><button class="icon-btn" data-close>${ICONS.close}</button></div>
-      <ol class="app-steps">
-        <li>Tap the <b>Share</b> button <span class="muted">(the square with an arrow ↑)</span> at the bottom of Safari.</li>
-        <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
-        <li>Tap <b>Add</b>. Finn Tunes is now on your home screen! 🎉</li>
-      </ol>
+  modal.innerHTML = `<div class="modal-card ga-card">
+      <img class="ga-logo" src="icon-192.png" alt="">
+      <h3>Put Finn Tunes on your phone</h3>
+      ${body}
+      <p class="ga-after">Then you'll find the <b>Finn Tunes</b> icon on your home screen, just like any other app.</p>
+      <button class="ga-ok" data-close>OK, got it</button>
     </div>`;
   modal.classList.remove('hidden');
   modal.onclick = e => { if (e.target === modal || e.target.closest('[data-close]')) modal.classList.add('hidden'); };
 }
 $('#appBtn').onclick = getApp;
-document.addEventListener('click', e => { if (e.target.closest('[data-getapp]')) getApp(); });
+document.addEventListener('click', e => { if (e.target.closest('[data-getapp]')) { e.preventDefault(); getApp(); } });
+
+/* ---------------- phone layout bits ---------------- */
+$('#tabTheme').onclick = openThemes;
+$('#mBack').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };
+function markTabs() {
+  const h = location.hash;
+  const dl = /^#\/downloads/.test(h), home = !dl && !/^#\/album\//.test(h);
+  $$('.tabbar [data-tab]').forEach(el => el.classList.toggle('active', (el.dataset.tab === 'dl' && dl) || (el.dataset.tab === 'home' && home)));
+  $('#mBack').classList.toggle('hidden', home);
+}
+window.addEventListener('hashchange', markTabs);
+window.addEventListener('online', () => document.body.classList.remove('offline'));
+window.addEventListener('offline', () => document.body.classList.add('offline'));
+if (!navigator.onLine) document.body.classList.add('offline');
+markTabs();
 refreshAppBtn();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -667,7 +725,8 @@ async function toggleSave(a) {
       saving[a.id].done++;
       if (state.viewAlbum && state.viewAlbum.id === a.id) { paintSave(a); markSavedRows(); }
     }
-    if (a.cover) fetch(a.cover).catch(() => {}); // keep the cover around for offline too
+    if (a.cover) cache.add(a.cover).catch(() => {}); // keep the cover for offline too
+    caches.open('finn-tunes-v2').then(c => c.add('data/albums.json')).catch(() => {});
     delete saving[a.id];
     toast(failed ? `Couldn't download ${failed} song${failed > 1 ? 's' : ''} — check your connection and try again.` : `"${a.title}" is downloaded — it plays even without internet ✨`);
   }
