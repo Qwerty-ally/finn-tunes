@@ -87,7 +87,9 @@ function renderSidebar() {
 function markNav() {
   const m = location.hash.match(/album\/([\w-]+)/);
   $$('.side-album').forEach(el => el.classList.toggle('active', !!m && el.dataset.id === m[1]));
-  $('#navHome').classList.toggle('active', !m);
+  const dl = /^#\/downloads/.test(location.hash);
+  $('#navHome').classList.toggle('active', !m && !dl);
+  $('#navDl').classList.toggle('active', dl);
 }
 
 function albumCard(a) {
@@ -111,7 +113,7 @@ function showHome() {
         <span class="eyebrow">${latest ? 'Latest release' : 'Artist'}</span>
         <h1>${latest ? esc(latest.title) : 'Finn Shapiro'}</h1>
         <p class="muted">${latest ? `Finn Shapiro · ${year(latest.releaseAt)} · ${latest.trackCount} songs` : `${state.released.length} albums · ${songs} songs`}</p>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${latest ? `<button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a>` : ''}${canInstall() ? '<button class="chip" data-getapp>📲 Get the app</button>' : ''}</div>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${latest ? `<button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a>` : ''}${canInstall() ? '<button class="chip" data-getapp>📲 Get the app</button>' : ''}${savedList().length ? '<a class="chip" href="#/downloads">⬇️ Your downloads</a>' : ''}</div>
       </div>
     </section>
     ${state.upcoming.length ? `<section class="shelf"><h2>Coming soon</h2><div class="grid">${state.upcoming.map(albumCard).join('')}</div></section>` : ''}
@@ -141,7 +143,7 @@ async function showAlbum(id) {
     num++;
     rows += `<div class="track-row ${t.audio ? '' : 'soon-row'}" data-i="${i}" data-tid="${t.id}">
       <span class="num"><span class="n">${num}</span><span class="pi">${ICONS.play}</span><span class="eq"><i></i><i></i><i></i></span></span>
-      <span class="t"><b>${esc(t.title)}</b><small>${t.audio ? 'Finn Shapiro' : '<span class="soon-chip">⏳ Coming soon</span>'}</small></span>
+      <span class="t"><b>${esc(t.title)}</b><small>${t.audio ? `${isSaved(t.audio) ? '<span class="saved-dot" title="Downloaded">↓</span>' : ''}Finn Shapiro` : '<span class="soon-chip">⏳ Coming soon</span>'}</small></span>
       <span class="acts">
         ${t.video ? `<button class="chip" data-video="${i}" title="Watch the music video">${ICONS.video} Video</button>` : ''}
         ${t.download ? `<a class="icon-btn" href="${esc(t.download)}" download="${esc(t.downloadName)}" title="Download" data-dl>${ICONS.download}</a>` : ''}
@@ -180,6 +182,7 @@ async function showAlbum(id) {
       <div class="album-actions">
         <button class="big-play" id="albumPlay" title="Play">${ICONS.play}</button>
         <button class="ghost-icon ${state.shuffle ? 'on' : ''}" id="albumShuffle" title="Shuffle play">${ICONS.shuffle}</button>
+        ${a.released && a.tracks.some(t => t.audio) ? '<button class="save-btn" id="albumSave"></button>' : ''}
       </div>
       <div class="tracks">
         <div class="track-row head"><span style="text-align:center">#</span><span>Title</span><span></span><span class="dur">${ICONS.clock}</span></div>
@@ -195,6 +198,7 @@ async function showAlbum(id) {
     else playAlbum(a, state.shuffle ? Math.floor(Math.random() * a.tracks.length) : 0);
     if (!a.tracks.some(t => t.audio)) alert('No songs are out yet — check back soon!');
   };
+  if ($('#albumSave')) { paintSave(a); $('#albumSave').onclick = () => toggleSave(a); }
   $('#albumShuffle').onclick = () => {
     setShuffle(true);
     playAlbum(a, Math.floor(Math.random() * a.tracks.length));
@@ -258,7 +262,7 @@ async function route(keepScroll) {
   $('#adminRoot').classList.toggle('hidden', !adminMode);
   if (adminMode) { audio.pause(); if (window.FTAdmin) window.FTAdmin.open(); return; }
   const m = location.hash.match(/^#\/album\/([\w-]+)/);
-  if (m) await showAlbum(m[1]); else showHome();
+  if (m) await showAlbum(m[1]); else if (/^#\/downloads/.test(location.hash)) showDownloads(); else showHome();
   markNav();
   if (!keepScroll) main.scrollTop = 0;
 }
@@ -290,8 +294,9 @@ function loadTrack(i, autoplay = true) {
   const t = state.queue[i];
   if (!t) return;
   state.index = i;
-  audio.src = t.audio;
-  if (autoplay) audio.play().catch(() => {});
+  audio.dataset.fallback = '';
+  if (!navigator.onLine && isSaved(t.audio)) playSaved(t, autoplay);
+  else { audio.src = t.audio; if (autoplay) audio.play().catch(() => {}); }
   renderNow();
   applyMode();
   highlightPlaying();
@@ -600,4 +605,107 @@ document.addEventListener('click', e => { if (e.target.closest('[data-getapp]'))
 refreshAppBtn();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+/* ---------------- downloads (saved inside the app, like Spotify) ---------------- */
+const OFFLINE = 'finn-tunes-downloads';
+function savedList() { try { return JSON.parse(localStorage.ftSaved || '[]'); } catch { return []; } }
+function isSaved(url) { return !!url && savedList().includes(url); }
+function setSaved(list) { localStorage.ftSaved = JSON.stringify([...new Set(list)]); }
+const saving = {};
+
+async function playSaved(t, autoplay) {
+  const hit = await caches.open(OFFLINE).then(c => c.match(t.audio)).catch(() => null);
+  if (!hit || current() !== t) return;
+  if (audio.dataset.blob) URL.revokeObjectURL(audio.dataset.blob);
+  const url = URL.createObjectURL(await hit.blob());
+  audio.dataset.blob = url;
+  audio.src = url;
+  if (autoplay) audio.play().catch(() => {});
+}
+audio.addEventListener('error', () => {
+  const t = current();
+  if (t && isSaved(t.audio) && !audio.dataset.fallback) { audio.dataset.fallback = '1'; playSaved(t, true); }
+});
+
+function albumSaveState(a) {
+  const songs = a.tracks.filter(t => t.audio);
+  const n = songs.filter(t => isSaved(t.audio)).length;
+  return { songs, n, all: songs.length > 0 && n === songs.length };
+}
+function paintSave(a) {
+  const b = $('#albumSave'); if (!b) return;
+  const p = saving[a.id];
+  const { all } = albumSaveState(a);
+  b.classList.toggle('on', all);
+  b.disabled = !!p;
+  b.innerHTML = p ? `<span class="ring"></span> Downloading ${p.done}/${p.total}`
+    : all ? '<span class="tick">↓</span> Downloaded' : `${ICONS.download} Download`;
+  b.title = all ? 'Remove the download' : 'Save to play without internet';
+}
+async function toggleSave(a) {
+  const st = albumSaveState(a);
+  const cache = await caches.open(OFFLINE);
+  if (st.all) {
+    if (!confirm(`Remove "${a.title}" from your downloads? You can still stream it.`)) return;
+    for (const t of st.songs) await cache.delete(t.audio);
+    setSaved(savedList().filter(u => !st.songs.some(t => t.audio === u)));
+    toast(`Removed "${a.title}" from downloads`);
+  } else {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    const todo = st.songs.filter(t => !isSaved(t.audio));
+    saving[a.id] = { done: st.n, total: st.songs.length };
+    paintSave(a);
+    let failed = 0;
+    for (const t of todo) {
+      try {
+        const res = await fetch(t.audio, { cache: 'no-store' });
+        if (!res.ok) throw new Error();
+        await cache.put(t.audio, res);
+        setSaved(savedList().concat(t.audio));
+      } catch { failed++; }
+      saving[a.id].done++;
+      if (state.viewAlbum && state.viewAlbum.id === a.id) { paintSave(a); markSavedRows(); }
+    }
+    if (a.cover) fetch(a.cover).catch(() => {}); // keep the cover around for offline too
+    delete saving[a.id];
+    toast(failed ? `Couldn't download ${failed} song${failed > 1 ? 's' : ''} — check your connection and try again.` : `"${a.title}" is downloaded — it plays even without internet ✨`);
+  }
+  if (state.viewAlbum && state.viewAlbum.id === a.id) { paintSave(a); markSavedRows(); }
+  if (/^#\/downloads/.test(location.hash)) showDownloads();
+}
+function markSavedRows() {
+  const a = state.viewAlbum; if (!a) return;
+  $$('.track-row[data-i]').forEach(row => {
+    const t = a.tracks[+row.dataset.i]; const sm = row.querySelector('.t small');
+    if (!t || !t.audio || !sm) return;
+    const has = !!sm.querySelector('.saved-dot');
+    if (isSaved(t.audio) && !has) sm.insertAdjacentHTML('afterbegin', '<span class="saved-dot" title="Downloaded">↓</span>');
+  });
+}
+function toast(text) {
+  let el = $('#ftToast');
+  if (!el) { el = document.createElement('div'); el.id = 'ftToast'; el.className = 'toast'; document.body.appendChild(el); }
+  el.textContent = text; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 3500);
+}
+function showDownloads() {
+  state.viewAlbum = null;
+  const list = savedList();
+  const albums = state.all.filter(a => a.released);
+  // full track lists are needed to know what's saved, so ask for each album
+  Promise.all(albums.map(a => api('/api/albums/' + a.id).catch(() => null))).then(full => {
+    if (!/^#\/downloads/.test(location.hash)) return;
+    const have = full.filter(a => a && a.tracks && a.tracks.some(t => t.audio && list.includes(t.audio)));
+    main.innerHTML = `
+      <section class="shelf" style="padding-top:28px"><h2>⬇️ Downloads</h2>
+        <p class="muted" style="margin:-6px 0 18px">Saved inside Finn Tunes, so they play without internet.</p>
+        ${have.length ? `<div class="grid">${have.map(a => {
+          const s = albumSaveState(a);
+          return albumCard(a).replace(/<div class="card-sub">[\s\S]*?<\/div>/, `<div class="card-sub"><span class="saved-dot">↓</span>${s.all ? 'Downloaded' : `${s.n} of ${s.songs.length} songs`}</div>`);
+        }).join('')}</div>`
+          : '<p class="empty">Nothing downloaded yet. Open an album and tap <b>Download</b> to save it for when you have no internet.</p>'}
+      </section>`;
+    markNav();
+  });
 }
