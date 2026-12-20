@@ -32,8 +32,8 @@ function enrich(a) {
   const allowDl = !!a.allowDownload;
   const tracks = (a.tracks || []).map(t => ({
     ...t,
-    download: allowDl ? t.audio : null,
-    downloadName: `Finn Shapiro - ${t.title}${(t.audio.match(/\.[a-z0-9]+$/i) || [''])[0]}`,
+    download: allowDl && t.audio ? t.audio : null,
+    downloadName: `Finn Shapiro - ${t.title}${((t.audio || '').match(/\.[a-z0-9]+$/i) || [''])[0]}`,
   }));
   return {
     ...a, tracks, artist: 'Finn Shapiro', discs: a.discs && a.discs.length ? a.discs : [{ id: 'd1', label: 'Disc 1' }],
@@ -149,14 +149,14 @@ async function showAlbum(id) {
       }
     }
     num++;
-    rows += `<div class="track-row" data-i="${i}" data-tid="${t.id}">
+    rows += `<div class="track-row ${t.audio ? '' : 'soon-row'}" data-i="${i}" data-tid="${t.id}">
       <span class="num"><span class="n">${num}</span><span class="pi">${ICONS.play}</span><span class="eq"><i></i><i></i><i></i></span></span>
-      <span class="t"><b>${esc(t.title)}</b><small>Finn Shapiro</small></span>
+      <span class="t"><b>${esc(t.title)}</b><small>${t.audio ? 'Finn Shapiro' : '<span class="soon-chip">⏳ Coming soon</span>'}</small></span>
       <span class="acts">
         ${t.video ? `<button class="chip" data-video="${i}" title="Watch the music video">${ICONS.video} Video</button>` : ''}
         ${t.download ? `<a class="icon-btn" href="${esc(t.download)}" download="${esc(t.downloadName)}" title="Download" data-dl>${ICONS.download}</a>` : ''}
       </span>
-      <span class="dur">${fmt(t.duration)}</span>
+      <span class="dur">${t.audio ? fmt(t.duration) : ''}</span>
     </div>`;
   });
 
@@ -184,6 +184,7 @@ async function showAlbum(id) {
     const cur = current();
     if (cur && cur.albumId === a.id) togglePlay();
     else playAlbum(a, state.shuffle ? Math.floor(Math.random() * a.tracks.length) : 0);
+    if (!a.tracks.some(t => t.audio)) alert('No songs are out yet — check back soon!');
   };
   $('#albumShuffle').onclick = () => {
     setShuffle(true);
@@ -192,6 +193,7 @@ async function showAlbum(id) {
   $$('.track-row[data-i]').forEach(row => row.addEventListener('click', e => {
     if (e.target.closest('[data-dl]')) return;
     const i = +row.dataset.i;
+    if (!a.tracks[i].audio) return;
     const vbtn = e.target.closest('[data-video]');
     const cur = current();
     if (!vbtn && cur && cur.id === a.tracks[i].id && cur.albumId === a.id) return togglePlay();
@@ -266,10 +268,12 @@ main.addEventListener('click', async e => {
 function current() { return state.queue[state.index]; }
 
 function playAlbum(a, i = 0, video) {
-  if (!a.tracks || !a.tracks.length) return;
-  state.queue = a.tracks.map(t => ({ ...t, albumId: a.id, albumTitle: a.title, cover: a.cover }));
+  const playable = (a.tracks || []).filter(t => t.audio);
+  if (!playable.length) return;
+  const startId = a.tracks[i] && a.tracks[i].audio ? a.tracks[i].id : playable[0].id;
+  state.queue = playable.map(t => ({ ...t, albumId: a.id, albumTitle: a.title, cover: a.cover }));
   if (video !== undefined) state.wantVideo = video;
-  loadTrack(i, true);
+  loadTrack(Math.max(0, state.queue.findIndex(t => t.id === startId)), true);
   if (video) openPanel(true);
 }
 

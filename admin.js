@@ -496,7 +496,7 @@
     function renderMatch() {
       const m = box.querySelector('#naMatch');
       if (!F.rows.length) { m.innerHTML = ''; return; }
-      const opts = sel => `<option value="-1">— no file —</option>` + F.songs.map((s, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(s.file.name)}</option>`).join('');
+      const opts = sel => `<option value="-1">⏳ Upload later</option>` + F.songs.map((s, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(s.file.name)}</option>`).join('');
       let html = '<div class="match"><div class="match-row hd"><span>#</span><span>Song title</span><span>Audio file</span><span>Time</span><span></span></div>';
       const multi = F.discs.length > 1;
       F.discs.forEach((label, d) => {
@@ -506,7 +506,7 @@
           if (r.disc !== d) return;
           n++;
           const s = F.songs[r.file];
-          html += `<div class="match-row ${r.file < 0 ? 'missing' : ''}" data-row="${i}">
+          html += `<div class="match-row ${r.file < 0 ? 'later' : ''}" data-row="${i}">
             <span class="n">${n}</span>
             <input type="text" data-title value="${esc(r.title)}">
             <select data-file>${opts(r.file)}</select>
@@ -549,10 +549,13 @@
       const msg = box.querySelector('#naMsg');
       const say = (t, k) => { msg.textContent = t; msg.className = 'msg ' + (k || ''); };
       const title = box.querySelector('#naTitle').value.trim();
-      const rows = F.rows.filter(r => r.file >= 0);
+      const rows = F.rows.filter(r => r.file >= 0 || r.title.trim());
       if (!title) return say('Give the album a name.', 'error');
-      if (!rows.length) return say('Add at least one song.', 'error');
-      const files = rows.map(r => r.file);
+      const files = rows.filter(r => r.file >= 0).map(r => r.file);
+      const whenPick = box.querySelector('[name=naWhen]:checked').value;
+      if (!files.length && whenPick !== 'later') return say('Add at least one song — or pick "Schedule for" to put the album up now and add songs later.', 'error');
+      const waiting = rows.filter(r => r.file < 0).length;
+      if (waiting && whenPick !== 'later' && !confirm(`${waiting} song${waiting > 1 ? 's have' : ' has'} no audio yet. Fans will see ${waiting > 1 ? 'them' : 'it'} as "coming soon". Put the album up anyway?`)) return;
       if (new Set(files).size !== files.length) return say('The same audio file is used for two songs — fix the "Audio file" column.', 'error');
       if (A.busy) return say('Wait for the current upload to finish.', 'error');
       const when = box.querySelector('[name=naWhen]:checked').value, later = when === 'later';
@@ -561,7 +564,7 @@
       if (when === 'past' && new Date(pastVal + 'T12:00') > new Date()) return say('That date is in the future — use "Schedule for" instead.', 'error');
       const id = rid();
       const discs = F.discs.map((label, d) => ({ id: rid(), label: label.trim() || `Disc ${d + 1}`, d }))
-        .filter(x => rows.some(r => r.disc === x.d));
+        .filter((x, k, all) => rows.some(r => r.disc === x.d) || (k === 0 && !rows.length));
       const album = {
         id, title,
         cover: F.cover ? stage(F.cover, id) : null,
@@ -572,10 +575,10 @@
         createdAt: new Date().toISOString(),
         discs: discs.map(({ id: did, label }) => ({ id: did, label })),
         tracks: rows.map(r => {
-          const s = F.songs[r.file];
+          const s = r.file >= 0 ? F.songs[r.file] : null;
           return {
-            id: rid(), title: r.title.trim() || prettyName(s.file.name), audio: stage(s.file, id),
-            duration: s.duration, video: null, videoOffset: 0, disc: (discs.find(x => x.d === r.disc) || discs[0]).id,
+            id: rid(), title: r.title.trim() || prettyName(s.file.name), audio: s ? stage(s.file, id) : null,
+            duration: s ? s.duration : 0, video: null, videoOffset: 0, disc: (discs.find(x => x.d === r.disc) || discs[0]).id,
           };
         }),
       };
@@ -589,7 +592,7 @@
       if (ok) {
         newAlbumForm(box);
         const m2 = box.querySelector('#naMsg');
-        m2.textContent = later ? `"${title}" is scheduled! 🎉` : `"${title}" is up! 🎉 It shows on the site in about a minute.`;
+        m2.textContent = later ? `"${title}" is scheduled! 🎉 Fans can see the countdown now.${waiting ? ` Upload the other ${waiting} song${waiting > 1 ? 's' : ''} any time with Edit.` : ''}` : `"${title}" is up! 🎉 It shows on the site in about a minute.`;
         if (when === 'past') m2.textContent = `"${title}" is up, dated ${new Date(pastVal + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}! 🎉`;
         m2.className = 'msg good';
       } else say('Upload didn\'t finish — see the message at the bottom and press Publish to try again.', 'error');
@@ -618,7 +621,7 @@
     const head = `
       <div class="aa-head">
         ${art(src(a.cover))}
-        <div><h3>${esc(a.title)}</h3><div class="muted" style="font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${statusPill(a)} ${a.tracks.length} songs${a.discs.length > 1 ? ` · ${a.discs.length} discs` : ''}${a.tracks.some(t => t.video) ? ' · 🎬 videos' : ''}</div></div>
+        <div><h3>${esc(a.title)}</h3><div class="muted" style="font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${statusPill(a)} ${a.tracks.length} songs${a.tracks.some(t => !t.audio) ? ` · <span style="color:var(--warn)">⏳ ${a.tracks.filter(t => !t.audio).length} still need audio</span>` : ''}${a.discs.length > 1 ? ` · ${a.discs.length} discs` : ''}${a.tracks.some(t => t.video) ? ' · 🎬 videos' : ''}</div></div>
         <span class="spacer"></span>
         <a class="btn small" href="#/album/${a.id}">Preview</a>
         <button class="btn small" data-act="toggle">${open ? 'Close' : 'Edit'}</button>
@@ -634,13 +637,13 @@
           <span class="n">${n + 1}</span>
           <input type="text" data-tf="title" value="${esc(t.title)}" title="Song title">
           <select data-tf="disc" title="Which disc">${a.discs.map(x => `<option value="${x.id}" ${x.id === t.disc ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>
-          <span class="dur">${fmt(t.duration)}</span>
-          <span class="vid-cell">${t.video
+          <span class="dur">${t.audio ? fmt(t.duration) : '<span style="color:var(--warn)">⏳</span>'}</span>
+          <span class="vid-cell">${!t.audio ? `<span class="btn small primary file-btn">🎵 Upload song<input type="file" accept="audio/*" data-file="audio"></span>` : ''}${t.video
             ? `<span class="vid-tag">${ICONS.video} Video</span><span class="hint">${t.videoOffset ? (t.videoOffset > 0 ? '+' : '') + t.videoOffset + 's' : 'synced at 0s'}</span><button class="btn small" data-act="sync">Sync</button><button class="btn small danger" data-act="delVideo" title="Remove video">✕</button>`
             : `<span class="btn small file-btn">${ICONS.video} Add music video<input type="file" accept="video/*" data-file="video"></span>`}</span>
           <span class="row-btns">
             <button data-act="up" title="Move up">↑</button><button data-act="down" title="Move down">↓</button>
-            <span class="file-btn" title="Replace audio file" style="position:relative;width:28px;height:28px;display:grid;place-items:center;cursor:pointer">⟳<input type="file" accept="audio/*" data-file="audio"></span>
+            ${t.audio ? '<span class="file-btn" title="Replace audio file" style="position:relative;width:28px;height:28px;display:grid;place-items:center;cursor:pointer">⟳<input type="file" accept="audio/*" data-file="audio"></span>' : ''}
             <button class="x" data-act="delTrack" title="Delete song">✕</button>
           </span>
         </div>`;
@@ -668,7 +671,8 @@
           <div class="match">${rows || '<p class="muted" style="padding:12px;margin:0">No songs yet.</p>'}</div>
           <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
             <span class="btn small file-btn">🎵 Add songs<input type="file" accept="audio/*" multiple data-file="songs"></span>
-            <span class="hint">New songs go on the last disc.</span>
+            <button class="btn small" data-act="addSlot">+ Song title (upload later)</button>
+            <span class="hint">Files named like a waiting song fill that spot; others go on the last disc. Press Publish after uploading.</span>
           </div>
         </div>
         <div><button class="btn small danger" data-act="delAlbum">Delete album</button></div>
@@ -719,6 +723,12 @@
         unstage(t.video); t.video = null; t.videoOffset = 0;
       }
       else if (act === 'sync') { openSync(a, t); return; }
+      else if (act === 'addSlot') {
+        const name = prompt('Song title:');
+        if (!name || !name.trim()) return;
+        a.tracks.push({ id: rid(), title: name.trim(), audio: null, duration: 0, video: null, videoOffset: 0, disc: a.discs[a.discs.length - 1].id });
+        normalize(a);
+      }
       else if (act === 'delAlbum') {
         if (!confirm(`Delete the album "${a.title}" and all its songs? This happens when you press Publish.`)) return;
         unstage(a.cover);
@@ -756,7 +766,11 @@
         else if (kind === 'songs') {
           files.sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true }));
           const disc = a.discs[a.discs.length - 1].id;
-          for (const f of files) a.tracks.push({ id: rid(), title: prettyName(f.name), audio: stage(f, a.id), duration: await getDuration(f), video: null, videoOffset: 0, disc });
+          for (const f of files) {
+            const slot = a.tracks.find(x => !x.audio && norm(x.title) && norm(f.name).includes(norm(x.title)));
+            if (slot) { slot.audio = stage(f, a.id); slot.duration = await getDuration(f); continue; }
+            a.tracks.push({ id: rid(), title: prettyName(f.name), audio: stage(f, a.id), duration: await getDuration(f), video: null, videoOffset: 0, disc });
+          }
           normalize(a);
         }
       } else return;
@@ -766,6 +780,7 @@
 
   /* ---------------- music video sync tool ---------------- */
   function openSync(a, t) {
+    if (!t.audio) { alert('Upload the song first — then you can sync the video to it.'); return; }
     const modal = document.getElementById('syncModal');
     let offset = t.videoOffset || 0, linked = true, raf = 0;
     modal.innerHTML = `
