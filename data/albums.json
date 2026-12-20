@@ -2,6 +2,149 @@
   "artist": "Finn Shapiro",
   "albums": [
     {
+      "id": "e9cddd78940f",
+      "title": "Vintage (Deluxe Edition)",
+      "cover": "media/e9cddd78940f/c50d5b15b584.png",
+      "releaseAt": "2026-10-16T16:00:00.000Z",
+      "teaser": true,
+      "allowDownload": false,
+      "createdAt": "2026-12-20T14:41:07.696Z",
+      "discs": [
+        {
+          "id": "67f8b8425966",
+          "label": "Disc 1"
+        }
+      ],
+      "tracks": [
+        {
+          "id": "13fe5022ffe3",
+          "title": "Countdown",
+          "audio": "media/e9cddd78940f/5786c1e60b35.mp3",
+          "duration": 227.9,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "8771a8e7ef6e",
+          "title": "Party",
+          "audio": "media/e9cddd78940f/3079e112bf37.mp3",
+          "duration": 175.4,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "eed43f6072b9",
+          "title": "Funny",
+          "audio": "media/e9cddd78940f/2a207de4f2bc.mp3",
+          "duration": 161.3,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "631a88731ada",
+          "title": "Revenge",
+          "audio": "media/e9cddd78940f/050e1618b052.mp3",
+          "duration": 211.8,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "9fdb2c063dd3",
+          "title": "Catch Me",
+          "audio": "media/e9cddd78940f/8f06d8463e57.mp3",
+          "duration": 197.3,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "9c40ad6079c0",
+          "title": "In Repair",
+          "audio": "media/e9cddd78940f/eacadedda9a2.mp3",
+          "duration": 195.6,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "5112c7f23b05",
+          "title": "Winner",
+          "audio": "media/e9cddd78940f/dc1f07730e98.mp3",
+          "duration": 172.6,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "eda43d87a0ba",
+          "title": "Pretty Little Eyes",
+          "audio": "media/e9cddd78940f/4bf6d0dfc0cb.mp3",
+          "duration": 190.6,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "2a9f89b8a054",
+          "title": "W4TCH U DI3",
+          "audio": "media/e9cddd78940f/77ea8eac7c92.mp3",
+          "duration": 151.6,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "045a4992ab1e",
+          "title": "Mirror",
+          "audio": "media/e9cddd78940f/4235eb60ee0f.mp3",
+          "duration": 168.4,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "2bd2aad21293",
+          "title": "Exotic",
+          "audio": "media/e9cddd78940f/2c1df5c66f46.mp3",
+          "duration": 161.8,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "df6628faeefd",
+          "title": "Kissmarks (Blame Me)",
+          "audio": "media/e9cddd78940f/4431e63de4a9.mp3",
+          "duration": 169.4,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "3e26265e9ad5",
+          "title": "Tisket Tasket",
+          "audio": "media/e9cddd78940f/c8043bbf45b7.mp3",
+          "duration": 163.8,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        },
+        {
+          "id": "270e8b99edde",
+          "title": "So What",
+          "audio": "media/e9cddd78940f/b7f00eef849b.mp3",
+          "duration": 172.6,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "67f8b8425966"
+        }
+      ]
+    },
+    {
       "id": "3c13b5b4e84b",
       "title": "Vintage",
       "cover": "media/3c13b5b4e84b/1868c211910f.png",
