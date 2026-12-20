@@ -45,9 +45,7 @@ When the token expires, the admin will tell you. Make a new token and run **Set 
   - Or use the **±** buttons, or **Unlock video → Lock sync here**, to set it by hand.
 - **Publish:** edits are saved to GitHub when you press **Publish**. The site updates about a minute later.
 - **Downloads:** turn on **Let fans download the songs** for any album.
-- **Themes:** there are 16 (8 dark, 8 light). Under **Site theme** in the admin, pick the one new visitors see, then press **Publish**. Fans can switch to any theme with the 🎨 **Theme** button, and their choice is saved on their device.
-  - Dark: Midnight Grape, Neon Arcade, Deep Sea Dive, Ember Glow, Forest Rave, Cherry Cola, Galaxy Gold, Vapor Dream
-  - Light: Cotton Candy, Lemon Soda, Peach Fuzz, Mint Chip, Sky Splash, Lavender Haze, Paper Tape, Sunset Sorbet
+- **Themes:** there are 10: Pink Noir, Vintage Vinyl, Cotton Candy, Lemon Soda, Peach Fuzz, Mint Chip, Sky Splash, Lavender Haze, Paper Tape and Sunset Sorbet. Under **Site theme** in the admin, pick the one new visitors see, then press **Publish**. Fans can switch to any theme with the 🎨 **Theme** button, and their choice is saved on their device.
 
 ## Good to know
 

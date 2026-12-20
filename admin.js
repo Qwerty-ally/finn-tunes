@@ -372,8 +372,8 @@
   /* ---------------- site theme ---------------- */
   function themePanel() {
     const box = document.getElementById('ftTheme');
-    const cur = A.data.theme || 'midnight-grape';
-    const group = mode => Object.entries(FTTheme.THEMES).filter(([, t]) => t.mode === mode)
+    const cur = FTTheme.THEMES[A.data.theme] ? A.data.theme : FTTheme.siteDefault;
+    const all = Object.entries(FTTheme.THEMES)
       .map(([id, t]) => `<button class="swatch ${id === cur ? 'on' : ''}" data-site-theme="${id}" type="button"
         style="--sbg:${t.bg};--sbg2:${t.bg2};--sacc:${t.accent};--stext:${t.text};--spink:${t.pink}">
         <span class="sw-prev"><span class="s1"></span><span class="s2">Aa</span><span class="s3"></span></span>
@@ -381,8 +381,7 @@
     box.innerHTML = `
       <p class="hint" style="margin:0 0 14px">This is the theme everyone sees when they first visit. Fans can still switch to any theme they like with the 🎨 button, and their pick wins on their own device. Press Publish to save.</p>
       <div class="theme-card" style="display:flex;flex-direction:column;gap:12px">
-        <h4>🌙 Dark</h4><div class="theme-grid">${group('dark')}</div>
-        <h4>☀️ Light</h4><div class="theme-grid">${group('light')}</div>
+        <div class="theme-grid">${all}</div>
       </div>`;
     box.onclick = e => {
       const b = e.target.closest('[data-site-theme]');
@@ -399,7 +398,7 @@
     const F = { cover: null, songs: [], rows: [], discs: ['Disc 1'] };
     box.innerHTML = `
       <h2>New album</h2>
-      <form id="naForm">
+      <form id="naForm" novalidate>
         <div class="form-grid">
           <label class="cover-drop" id="naCover"><input type="file" accept="image/*" hidden><span>🖼️ Album cover<br><small>Click or drop an image</small></span></label>
           <div class="fields">
@@ -409,7 +408,7 @@
               <span class="lbl">Release</span>
               <label class="check"><input type="radio" name="naWhen" value="now" checked> Right away</label>
               <label class="check"><input type="radio" name="naWhen" value="later"> Schedule for</label>
-              <input type="datetime-local" id="naDate" disabled>
+              <input type="date" id="naDate" disabled> <input type="time" id="naTime" value="00:00" disabled>
               <label class="check"><input type="radio" name="naWhen" value="past"> Already came out on</label>
               <input type="date" id="naPast" disabled>
             </div>
@@ -454,9 +453,9 @@
       const d = box.querySelector('#naDate');
       const past = box.querySelector('#naPast');
       past.disabled = when !== 'past';
-      past.max = toLocalInput(new Date().toISOString()).slice(0, 10);
       d.disabled = !later;
-      if (later && !d.value) d.value = toLocalInput(new Date(Date.now() + 864e5).toISOString()).slice(0, 11) + '00:00';
+      box.querySelector('#naTime').disabled = !later;
+      if (later && !d.value) d.value = toLocalInput(new Date(Date.now() + 864e5).toISOString()).slice(0, 10);
     });
     const listEl = box.querySelector('#naList');
     listEl.addEventListener('input', () => rebuild());
@@ -560,15 +559,22 @@
       if (A.busy) return say('Wait for the current upload to finish.', 'error');
       const when = box.querySelector('[name=naWhen]:checked').value, later = when === 'later';
       const pastVal = box.querySelector('#naPast').value;
-      if (when === 'past' && !pastVal) return say('Pick the date the album came out.', 'error');
+      if (when === 'past' && (!pastVal || isNaN(new Date(pastVal + 'T12:00')))) return say('Pick the date the album came out (month, day and year).', 'error');
       if (when === 'past' && new Date(pastVal + 'T12:00') > new Date()) return say('That date is in the future — use "Schedule for" instead.', 'error');
+      let schedAt = null;
+      if (later) {
+        const dv = box.querySelector('#naDate').value, tv = box.querySelector('#naTime').value || '00:00';
+        schedAt = dv ? new Date(dv + 'T' + tv) : null;
+        if (!schedAt || isNaN(schedAt)) return say('Pick the release date (month, day and year) and a time.', 'error');
+        if (schedAt <= new Date() && !confirm('That date and time has already passed, so the album will come out right away. Continue?')) return;
+      }
       const id = rid();
       const discs = F.discs.map((label, d) => ({ id: rid(), label: label.trim() || `Disc ${d + 1}`, d }))
         .filter((x, k, all) => rows.some(r => r.disc === x.d) || (k === 0 && !rows.length));
       const album = {
         id, title,
         cover: F.cover ? stage(F.cover, id) : null,
-        releaseAt: later ? fromLocalInput(box.querySelector('#naDate').value)
+        releaseAt: later ? schedAt.toISOString()
           : when === 'past' ? new Date(pastVal + 'T12:00').toISOString() : new Date().toISOString(),
         teaser: box.querySelector('#naTeaser').checked,
         allowDownload: box.querySelector('#naDl').checked,
@@ -653,7 +659,8 @@
       <div class="aa-body">
         <div class="aa-details">
           <label class="f">Album name<input type="text" data-f="title" value="${esc(a.title)}"></label>
-          <label class="f">Release date &amp; time <span class="hint">A past date shows as when it came out; a future date schedules it.</span><input type="datetime-local" data-f="releaseAt" value="${toLocalInput(a.releaseAt)}"></label>
+          <div class="f">Release date &amp; time <span class="hint">A past date shows as when it came out; a future date schedules it.</span>
+            <div style="display:flex;gap:8px"><input type="date" data-f="releaseDate" value="${toLocalInput(a.releaseAt).slice(0, 10)}"><input type="time" data-f="releaseTime" value="${toLocalInput(a.releaseAt).slice(11, 16)}" style="max-width:140px"></div></div>
           <div class="wide">
             ${isOut(a) ? '' : '<button class="btn small" data-act="releaseNow">🚀 Release now</button>'}
             <label class="check"><input type="checkbox" data-f="teaser" ${a.teaser ? 'checked' : ''}> "Coming soon" countdown before release</label>
@@ -743,7 +750,12 @@
       if (!a) return;
       const el = e.target;
       if (el.dataset.f === 'title') { a.title = el.value; el.closest('[data-aid]').querySelector('h3').textContent = el.value; }
-      else if (el.dataset.f === 'releaseAt' && el.value) a.releaseAt = fromLocalInput(el.value);
+      else if (el.dataset.f === 'releaseDate' || el.dataset.f === 'releaseTime') {
+        const panel = el.closest('[data-aid]');
+        const dv = panel.querySelector('[data-f=releaseDate]').value, tv = panel.querySelector('[data-f=releaseTime]').value || '00:00';
+        const d = dv ? new Date(dv + 'T' + tv) : null;
+        if (d && !isNaN(d)) a.releaseAt = d.toISOString();
+      }
       else if (el.dataset.disc) { const d = a.discs.find(x => x.id === el.dataset.disc); if (d) d.label = el.value; }
       else if (t && el.dataset.tf === 'title') t.title = el.value;
       renderBar();
@@ -754,7 +766,7 @@
       if (!a) return;
       const el = e.target;
       if (el.dataset.f === 'teaser' || el.dataset.f === 'allowDownload') a[el.dataset.f] = el.checked;
-      else if (el.dataset.f === 'releaseAt' || el.dataset.disc || (el.dataset.f === 'title')) { /* handled on input */ }
+      else if (el.dataset.f === 'releaseDate' || el.dataset.f === 'releaseTime' || el.dataset.disc || (el.dataset.f === 'title')) { /* handled on input */ }
       else if (t && el.dataset.tf === 'disc') { t.disc = el.value; a.tracks = a.tracks.filter(x => x !== t).concat(t); normalize(a); }
       else if (el.dataset.file) {
         const files = [...el.files].filter(f => !tooBig(f));

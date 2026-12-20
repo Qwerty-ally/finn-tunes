@@ -537,11 +537,10 @@ function openThemes() {
       style="--sbg:${t.bg};--sbg2:${t.bg2};--sacc:${t.accent};--stext:${t.text};--spink:${t.pink}">
       <span class="sw-prev"><span class="s1"></span><span class="s2">Aa</span><span class="s3"></span></span>
       <span class="sw-name">${esc(t.name)}${id === FTTheme.siteDefault ? '<small class="muted">Finn&#39;s pick</small>' : ''}</span></button>`;
-  const group = mode => Object.entries(FTTheme.THEMES).filter(([, t]) => t.mode === mode).map(([id, t]) => sw(id, t)).join('');
+  const all = Object.entries(FTTheme.THEMES).map(([id, t]) => sw(id, t)).join('');
   modal.innerHTML = `<div class="modal-card theme-card">
       <div class="modal-head"><h3>🎨 Pick a theme</h3><button class="icon-btn" data-close>${ICONS.close}</button></div>
-      <h4>🌙 Dark</h4><div class="theme-grid">${group('dark')}</div>
-      <h4>☀️ Light</h4><div class="theme-grid">${group('light')}</div>
+      <div class="theme-grid">${all}</div>
       <div class="theme-foot"><span class="muted" style="font-size:13px">Your pick is saved on this device.</span>
         <button class="btn small" data-reset>Use Finn&#39;s pick (${esc(FTTheme.THEMES[FTTheme.siteDefault].name)})</button></div>
     </div>`;
