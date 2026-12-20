@@ -2,6 +2,297 @@
   "artist": "Finn Shapiro",
   "albums": [
     {
+      "id": "c665d647041c",
+      "title": "Pretty Killer",
+      "cover": "media/c665d647041c/b6dc0b5636d9.png",
+      "releaseAt": "2027-02-28T17:30:00.000Z",
+      "teaser": true,
+      "allowDownload": false,
+      "createdAt": "2026-12-20T15:21:52.296Z",
+      "discs": [
+        {
+          "id": "e9af06698a46",
+          "label": "Pretty"
+        },
+        {
+          "id": "becf68375fda",
+          "label": "Killer"
+        }
+      ],
+      "tracks": [
+        {
+          "id": "573debcde8f7",
+          "title": "Sincerely Carrie",
+          "audio": "media/c665d647041c/09cfc6243536.mp3",
+          "duration": 141.7,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "effbd28df8c0",
+          "title": "Skydiving",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "a9e081ca8a05",
+          "title": "Artist",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "9bb6ba569dec",
+          "title": "Bestie",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "34375e5c0cd2",
+          "title": "From",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "bb9949290285",
+          "title": "Bring it Back",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "c2c2461e4e1d",
+          "title": "Sweet",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "0aaa2f61d580",
+          "title": "Strong",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "2baae3a96764",
+          "title": "Spring",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "fac2623c4e17",
+          "title": "Comparing",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "49d5eb8f8861",
+          "title": "Discography",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "ea76b24d4c8f",
+          "title": "Take Your Time",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "dc3f4cd1cf0e",
+          "title": "Daisy",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "92526fae4a43",
+          "title": "Anne",
+          "audio": "media/c665d647041c/b37a6bb1015f.mp3",
+          "duration": 209.6,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "76ded9333a5e",
+          "title": "Worked",
+          "audio": "media/c665d647041c/ab9959b31fcc.mp3",
+          "duration": 170.7,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "e9af06698a46"
+        },
+        {
+          "id": "1c1a0bf90d94",
+          "title": "PK",
+          "audio": "media/c665d647041c/b4b19bf014e5.mp3",
+          "duration": 166.7,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "8067755ea0b5",
+          "title": "Shoot then go",
+          "audio": "media/c665d647041c/8f2789caeb21.mp3",
+          "duration": 183.5,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "8e7823895477",
+          "title": "Heist",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "c3ac64dd1407",
+          "title": "Musician",
+          "audio": "media/c665d647041c/b8a3fc019593.mp3",
+          "duration": 156.7,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "32f2bd4e339a",
+          "title": "Heart Attack",
+          "audio": "media/c665d647041c/406bdf22a610.mp3",
+          "duration": 127,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "a2ecad1117f6",
+          "title": "Lucky",
+          "audio": "media/c665d647041c/e57fa3694cf4.mp3",
+          "duration": 241,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "61eea847ebe0",
+          "title": "Switch",
+          "audio": "media/c665d647041c/edaa40810e0c.mp3",
+          "duration": 177.3,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "5ba359da8d7b",
+          "title": "Own it",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "f16c84504753",
+          "title": "Crazy",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "e47fbbd120f7",
+          "title": "Put Up A Fight",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "f9ea3f3d2bcb",
+          "title": "Attention Please",
+          "audio": "media/c665d647041c/c847d14486bd.mp3",
+          "duration": 157.5,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "cb462c9bd489",
+          "title": "Ego",
+          "audio": "media/c665d647041c/367735a87de2.mp3",
+          "duration": 68,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "2e9d5cb98d3a",
+          "title": "Hairography",
+          "audio": "media/c665d647041c/a1f20e6bdefb.mp3",
+          "duration": 171.7,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "ad6a82586c56",
+          "title": "Space",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        },
+        {
+          "id": "48efe6809e62",
+          "title": "I Made It",
+          "audio": "media/c665d647041c/6737cf8bc773.mp3",
+          "duration": 171.7,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "becf68375fda"
+        }
+      ]
+    },
+    {
       "id": "e9cddd78940f",
       "title": "Vintage (Deluxe Edition)",
       "cover": "media/e9cddd78940f/c50d5b15b584.png",
