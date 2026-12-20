@@ -536,7 +536,7 @@ function openThemes() {
 }
 $('#themeModal').addEventListener('click', e => {
   const m = $('#themeModal');
-  const s = e.target.closest('[data-theme]');
+  const s = e.target.closest('.swatch[data-theme]');
   if (s) { FTTheme.choose(s.dataset.theme); $$('.swatch', m).forEach(x => x.classList.toggle('on', x === s)); return; }
   if (e.target.closest('[data-reset]')) { FTTheme.choose(null); openThemes(); return; }
   if (e.target === m || e.target.closest('[data-close]')) m.classList.add('hidden');
