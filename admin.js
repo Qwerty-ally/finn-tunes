@@ -315,6 +315,8 @@
       <div class="panel" id="ftNew"></div>
       <h2 class="section-h">Your albums</h2>
       <div id="ftList"></div>
+      <h2 class="section-h">🔔 Family notifications</h2>
+      <div class="panel" id="ftPush"></div>
       <h2 class="section-h">About you</h2>
       <div class="panel" id="ftAbout"></div>
       <h2 class="section-h">Site theme</h2>
@@ -323,6 +325,7 @@
     newAlbumForm(document.getElementById('ftNew'));
     themePanel();
     aboutPanel();
+    pushPanel();
     const up = document.getElementById('ftSiteUp');
     if (up) up.onclick = async () => {
       const msg = document.getElementById('ftSiteMsg');
@@ -377,11 +380,122 @@
     if (d) d.onclick = () => {
       if (!confirm('Undo every change since you last published?')) return;
       A.data = clone(A.published); A.files.clear(); A.deletes.clear(); A.extra = {};
-      FTTheme.preview(A.data.theme || FTTheme.siteDefault); themePanel(); aboutPanel();
+      FTTheme.preview(A.data.theme || FTTheme.siteDefault); themePanel(); aboutPanel(); pushPanel();
       renderList(); renderBar();
     };
     const h = document.getElementById('ftHideBar');
     if (h) h.onclick = () => renderBar();
+  }
+
+  /* ---------------- family notifications ---------------- */
+  const b64url = buf => b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  async function makePushKeys() {
+    const v = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+    const vapidPublic = b64url(await crypto.subtle.exportKey('raw', v.publicKey));
+    const vapidPrivate = (await crypto.subtle.exportKey('jwk', v.privateKey)).d;
+    const r = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['encrypt', 'decrypt']);
+    const lockKey = await crypto.subtle.exportKey('jwk', r.publicKey);
+    const unlockKey = await crypto.subtle.exportKey('jwk', r.privateKey);
+    delete lockKey.key_ops; delete lockKey.ext;
+    const secret = btoa(JSON.stringify({ vapidPublic, vapidPrivate, unlockKey }));
+    return { pub: { vapidPublic, lockKey: { kty: lockKey.kty, n: lockKey.n, e: lockKey.e, alg: lockKey.alg } }, secret };
+  }
+  function pushPanel() {
+    const box = document.getElementById('ftPush');
+    if (!box) return;
+    const P = A.data.push || null;
+    const repoUrl = `https://github.com/${A.owner}/${A.repo}`;
+    const devices = (P && P.devices) || [];
+    box.innerHTML = !P ? `
+      <p class="hint" style="margin:0 0 12px">Family gets a notification on their phone the moment an album drops. No outside company: your GitHub sends it through Apple's and Google's own notification systems.</p>
+      <button class="btn primary" id="pushMake" type="button">Set up notifications</button>`
+    : `
+      <ol class="push-steps">
+        <li><b>Give GitHub the secret key</b> ${A.pushSecret ? '' : '<span class="hint">(done already? skip this)</span>'}
+          ${A.pushSecret ? `<div class="hint">Press <b>Copy secret</b>, open <a href="${repoUrl}/settings/secrets/actions/new" target="_blank" rel="noopener">this GitHub page</a>, type the name <code>FINN_PUSH_SECRET</code>, paste, and press <b>Add secret</b>. Keep it private — don't send it to anyone.</div>
+          <button class="btn small" id="pushCopy" type="button">📋 Copy secret</button>`
+          : `<div class="hint">If you never added it, press <b>Make new keys</b> (family will need to send new codes).</div>`}</li>
+        <li><b>Let your admin add the helper.</b> Open <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">your GitHub tokens</a>, click <b>Finn Tunes admin</b> → <b>Edit</b>, set <b>Workflows</b> to <b>Read and write</b>, and save.</li>
+        <li><button class="btn primary" id="pushUp" type="button">Turn on notifications</button> <span class="msg" id="pushMsg"></span></li>
+      </ol>
+      <h3 style="margin:18px 0 8px">Family devices (${devices.length})</h3>
+      <p class="hint" style="margin:0 0 10px">Family taps <b>🔔 Get notified</b> in the Finn Tunes app and texts you a code. Paste it here, then press <b>Publish</b>.</p>
+      <div class="dev-list">${devices.map((d, i) => `<div class="dev-row"><span>📱 <b>${esc(d.name)}</b> <span class="hint">added ${esc(new Date(d.added).toLocaleDateString())}</span></span><button class="btn small danger" data-dev-rm="${i}" type="button">Remove</button></div>`).join('') || '<p class="hint">No devices yet.</p>'}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <button class="btn" id="pushAdd" type="button">+ Add a family device</button>
+        <button class="btn" id="pushTest" type="button" ${devices.length ? '' : 'disabled'}>Send a test notification</button>
+        <button class="btn small danger" id="pushReset" type="button">Make new keys</button>
+      </div>
+      <div class="hint" id="pushStatus" style="margin-top:12px"></div>`;
+    const make = async () => {
+      const k = await makePushKeys();
+      A.data.push = { ...k.pub, devices: [] };
+      A.pushSecret = k.secret;
+      pushPanel(); renderBar();
+    };
+    const mk = box.querySelector('#pushMake'); if (mk) mk.onclick = make;
+    if (!P) return;
+    const cp = box.querySelector('#pushCopy');
+    if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(A.pushSecret); cp.textContent = '✅ Copied'; } catch { prompt('Copy this secret:', A.pushSecret); } };
+    box.querySelector('#pushReset').onclick = () => { if (confirm('Make brand-new keys? Every family device will need to send you a new code, and you must add the new secret to GitHub.')) make(); };
+    box.querySelector('#pushAdd').onclick = () => {
+      const code = (prompt('Paste the code your family member sent you:') || '').trim().replace(/^.*?(FT1\.)/s, '$1').split(/\s/)[0];
+      if (!code) return;
+      const m = code.match(/^FT1\.([a-z0-9]+)\.[\w-]+\.[\w-]+\.[\w-]+$/i);
+      if (!m) { alert("That doesn't look like a Finn Tunes code. Ask them to tap 📤 Send to Finn again."); return; }
+      const name = (prompt("Who's device is this? (like \"Mom's iPad\")") || '').trim() || 'Family device';
+      const list = (A.data.push.devices || []).filter(d => d.id !== m[1]);
+      list.push({ id: m[1], name, code, added: new Date().toISOString() });
+      A.data.push.devices = list;
+      pushPanel(); renderBar();
+    };
+    box.querySelectorAll('[data-dev-rm]').forEach(b => b.onclick = () => {
+      const d = A.data.push.devices[+b.dataset.devRm];
+      if (!confirm(`Stop sending notifications to "${d.name}"?`)) return;
+      A.data.push.devices.splice(+b.dataset.devRm, 1);
+      pushPanel(); renderBar();
+    });
+    box.querySelector('#pushTest').onclick = async () => {
+      A.data.push.test = new Date().toISOString();
+      const ok = await publish('Send a test notification');
+      document.getElementById('pushMsg').textContent = ok ? '📨 Test is on its way — it can take a minute or two.' : '';
+      setTimeout(pushStatus, 90000);
+    };
+    box.querySelector('#pushUp').onclick = async () => {
+      const msg = box.querySelector('#pushMsg');
+      msg.textContent = 'Uploading…'; msg.className = 'msg';
+      try {
+        for (const f of ['.github/workflows/notify.yml', '.github/scripts/notify.mjs']) {
+          const r = await fetch(f + '?t=' + Date.now(), { cache: 'no-store' });
+          if (!r.ok) throw new Error('Do this from the admin on your computer (localhost:8770).');
+          A.extra[f] = await r.text();
+        }
+      } catch (err) { msg.textContent = err.message; msg.className = 'msg error'; return; }
+      const ok = await publish('Turn on family notifications');
+      if (ok) { msg.textContent = '✅ On! Now add family devices below.'; msg.className = 'msg good'; setTimeout(pushStatus, 60000); }
+      else { A.extra = {}; msg.textContent = 'GitHub said no — do step 2 (Workflows: Read and write), then try again.'; msg.className = 'msg error'; }
+    };
+    pushStatus();
+  }
+  async function pushStatus() {
+    const el = document.getElementById('pushStatus');
+    if (!el) return;
+    try {
+      const wf = await gh(`contents/.github/workflows/notify.yml?ref=${A.branch}`, { raw: true, allow404: true });
+      if (!wf) { el.textContent = 'Status: not turned on yet.'; return; }
+      const raw = await gh(`contents/data/push-state.json?ref=${A.branch}`, { raw: true, allow404: true });
+      const st = raw ? JSON.parse(raw) : {};
+      const lines = [];
+      if (st.problem) lines.push('⚠️ ' + st.problem);
+      if (st.lastTest) lines.push(`📨 Last test sent ${new Date(st.lastTest.at).toLocaleString()} to ${st.lastTest.ok} device(s)`);
+      for (const a of A.data.albums) {
+        const s = (st.sent || {})[a.id];
+        if (s && s.releaseAt === a.releaseAt && !s.quiet) lines.push(`✅ "${a.title}" — sent to ${s.ok} device(s)`);
+        else if (!isOut(a)) lines.push(`🔔 "${a.title}" — will send when it drops (${new Date(a.releaseAt).toLocaleString()})`);
+      }
+      for (const [id, why] of Object.entries(st.dead || {})) { const d = (A.data.push.devices || []).find(x => x.id === id); if (d) lines.push(`📵 "${d.name}" can't be reached (${why}) — ask them to turn notifications on again`); }
+      el.innerHTML = `<b>Status: on ✅</b><br>${lines.map(esc).join('<br>')}<br><a href="https://github.com/${A.owner}/${A.repo}/actions" target="_blank" rel="noopener">See the helper on GitHub</a>`;
+    } catch { el.textContent = ''; }
   }
 
   /* ---------------- about you (photo + bio) ---------------- */

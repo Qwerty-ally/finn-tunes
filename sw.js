@@ -56,3 +56,26 @@ self.addEventListener('fetch', e => {
       Response.error())
   );
 });
+
+// ---------- drop notifications (sent from Finn's own GitHub helper) ----------
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
+  const scope = self.registration.scope;
+  e.waitUntil(self.registration.showNotification(d.title || 'Finn Tunes', {
+    body: d.body || 'New music from Finn Shapiro',
+    icon: new URL('icon-192.png', scope).href,
+    badge: new URL('icon-192.png', scope).href,
+    image: d.image || undefined,
+    tag: d.tag || undefined,
+    data: { url: d.url || scope },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || self.registration.scope;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) if (c.url.startsWith(self.registration.scope) && 'focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); }
+    return self.clients.openWindow(url);
+  }));
+});

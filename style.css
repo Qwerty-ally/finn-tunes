@@ -543,3 +543,12 @@ ol.hint { padding-left: 18px; margin: 8px 0 0; } ol.hint li { margin-bottom: 6px
 body.admin-mode .tabbar, body.admin-mode .app-banner, body.admin-mode .pop-menu { display: none !important; }
 .about-edit .f { min-width: 240px; }
 
+
+/* family notifications */
+.push-steps { margin: 0; padding-left: 22px; line-height: 1.6; }
+.push-steps li { margin-bottom: 14px; }
+.push-steps code { background: var(--card2); padding: 2px 6px; border-radius: 6px; user-select: all; }
+.dev-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--card2); margin-bottom: 6px; }
+.chip.on, .save-btn.on[data-notify] { background: var(--card2); color: var(--text); }
+.push-code { width: 100%; font: 12px/1.4 ui-monospace, monospace; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); resize: none; word-break: break-all; }
+.ga-ok.ghost { background: var(--card); color: var(--text); margin-top: -4px; }

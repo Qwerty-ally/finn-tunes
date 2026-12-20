@@ -50,6 +50,8 @@ async function loadAlbums() {
   if (date) { const skew = new Date(date) - Date.now(); state.clockSkew = Math.abs(skew) > 3000 ? skew : 0; }
   if (d.theme) FTTheme.setSiteDefault(d.theme);
   state.about = d.about || null;
+  state.push = d.push && d.push.vapidPublic ? d.push : null;
+  paintNotify();
   $('#navArtist').classList.toggle('hidden', !hasAbout());
   state.all = (d.albums || []).map(enrich);
   state.released = state.all.filter(a => a.released).sort((a, b) => b.releaseAt.localeCompare(a.releaseAt));
@@ -119,7 +121,7 @@ function showHome() {
         <span class="eyebrow">${latest ? (isNew(latest) ? '<span class="new-dot big">NEW</span> Just dropped' : 'Latest release') : 'Artist'}</span>
         <h1>${latest ? esc(latest.title) : 'Finn Shapiro'}</h1>
         <p class="muted">${latest ? `Finn Shapiro · ${year(latest.releaseAt)} · ${latest.trackCount} songs` : `${state.released.length} albums · ${songs} songs`}</p>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${latest ? `<button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a>` : ''}${canInstall() ? '<button class="chip" data-getapp>📲 Get the app</button>' : ''}${savedList().length ? '<a class="chip" href="#/downloads">⬇️ Your downloads</a>' : ''}</div>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${latest ? `<button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a>` : ''}${canInstall() ? '<button class="chip" data-getapp>📲 Get the app</button>' : ''}${savedList().length ? '<a class="chip" href="#/downloads">⬇️ Your downloads</a>' : ''}${state.push ? '<button class="chip" data-notify>🔔 Get notified</button>' : ''}</div>
       </div>
     </section>
     ${!navigator.onLine ? `<a class="offline-note" href="#/downloads">📴 You're offline. Your <b>downloads</b> still play →</a>` : ''}
@@ -168,7 +170,7 @@ async function showAlbum(id) {
           <p>${artistLink()} · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}</p>
           <div class="big-countdown" data-countdown="${a.releaseAt}"></div>
           <p class="muted">Drops ${longDate(a.releaseAt)}</p>
-          <div class="soon-actions"><button class="save-btn remind" id="albumRemind">⏰ Remind me</button><button class="save-btn" id="albumShare">${SHARE_SVG} Share</button></div></div>
+          <div class="soon-actions">${state.push ? '<button class="save-btn remind" data-notify>🔔 Notify me</button>' : ''}<button class="save-btn ${state.push ? '' : 'remind'}" id="albumRemind">⏰ ${state.push ? 'Add to calendar' : 'Remind me'}</button><button class="save-btn" id="albumShare">${SHARE_SVG} Share</button></div></div>
       </div>
       <div class="album-body">
         ${a.tracks.length ? `<div class="tracks" style="padding-top:20px">
@@ -287,6 +289,7 @@ async function route(keepScroll) {
   else if (/^#\/artist/.test(h)) showArtist();
   else showHome();
   markNav();
+  paintNotify();
   if (!keepScroll) main.scrollTop = 0;
 }
 window.addEventListener('hashchange', () => route());
@@ -947,6 +950,7 @@ function showLibrary() {
         ${tile('#/liked', '💗', 'Liked Songs', `${liked.length} song${liked.length === 1 ? '' : 's'}`, 'liked')}
         ${tile('#/downloads', '⬇️', 'Downloads', dls ? `${dls} song${dls === 1 ? '' : 's'} saved` : 'Play without internet')}
         ${L.playlists.map(pl => { const n = resolveItems(pl.items).length; return tile(`#/playlist/${pl.id}`, '🎶', pl.name, `Playlist · ${n} song${n === 1 ? '' : 's'}`); }).join('')}
+        ${state.push ? '<button class="lib-tile" data-notify><span class="lib-ic">🔔</span><span><b>New music alerts</b><small>Get a notification when Finn drops music</small></span></button>' : ''}
         <button class="lib-tile new" id="libNew"><span class="lib-ic">＋</span><span><b>New playlist</b><small>Make your own mix</small></span></button>
       </div>
     </section>`;
@@ -1081,3 +1085,94 @@ function showArtist() {
   markNav();
 }
 
+
+/* ======================= drop notifications (family) =======================
+   No outside company: the phone's own push service (Apple / Google) delivers them,
+   and Finn's GitHub helper sends them. A family member turns them on here, then
+   texts Finn a code; Finn pastes it into the admin. */
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+async function sealForFinn(text) {
+  const pub = await crypto.subtle.importKey('jwk', state.push.lockKey, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']);
+  const aes = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, new TextEncoder().encode(text));
+  const ek = await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, pub, await crypto.subtle.exportKey('raw', aes));
+  return [b64u(ek), b64u(iv), b64u(ct)].join('.');
+}
+function myDeviceId() { if (!localStorage.ftDevice) localStorage.ftDevice = Math.random().toString(36).slice(2, 10); return localStorage.ftDevice; }
+function deviceAdded() { return !!(state.push && (state.push.devices || []).some(d => d.id === myDeviceId())); }
+async function pushSub() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function paintNotify() {
+  const btns = $$('[data-notify]');
+  if (!btns.length) return;
+  const sub = state.push ? await pushSub().catch(() => null) : null;
+  const on = !!sub && deviceAdded(), waiting = !!sub && !on;
+  btns.forEach(b => {
+    const label = on ? '🔔 Notifications on' : waiting ? '🔔 Waiting for Finn' : (b.classList.contains('chip') ? '🔔 Get notified' : '🔔 Notify me');
+    if (b.classList.contains('lib-tile')) { const sm = b.querySelector('small'); if (sm) sm.textContent = on ? "On — you'll get a ping for every drop" : waiting ? 'Almost done — send Finn your code' : 'Get a notification when Finn drops music'; }
+    else b.innerHTML = label;
+    b.classList.toggle('on', on);
+  });
+}
+function codeModal(code) {
+  const modal = $('#themeModal');
+  modal.innerHTML = `<div class="modal-card ga-card">
+      <div style="font-size:54px;line-height:1">🔔</div>
+      <h3>Last step: send this to Finn</h3>
+      <p class="ga-lead">Notifications are just for family, so Finn adds you by hand. Send Finn this code. Once Finn adds it, you're all set.</p>
+      <textarea class="push-code" readonly rows="4">${esc(code)}</textarea>
+      <button class="ga-ok" id="pcShare">📤 Send to Finn</button>
+      <button class="ga-ok ghost" data-close>Done</button>
+    </div>`;
+  modal.classList.remove('hidden');
+  modal.onclick = e => { if (e.target === modal || e.target.closest('[data-close]')) modal.classList.add('hidden'); };
+  $('#pcShare').onclick = async () => {
+    const text = `Add me to Finn Tunes notifications 🔔\n${code}`;
+    if (navigator.share) { try { await navigator.share({ text }); } catch { /* closed */ } }
+    else { try { await navigator.clipboard.writeText(code); toast('📋 Code copied — paste it in a text to Finn'); } catch { $('.push-code').select(); } }
+  };
+}
+async function notifyMe() {
+  if (isIOS() && !isStandalone()) {
+    const modal = $('#themeModal');
+    modal.innerHTML = `<div class="modal-card ga-card">
+        <div style="font-size:54px;line-height:1">🔔</div>
+        <h3>Get a ping when Finn drops music</h3>
+        <p class="ga-lead">On iPhone and iPad, notifications only work in the Finn Tunes app.</p>
+        ${step(1, 'Put Finn Tunes on your home screen (it takes 10 seconds).')}
+        ${step(2, 'Open <b>Finn Tunes</b> from your home screen.')}
+        ${step(3, 'Tap <b>🔔 Get notified</b> again and choose <b>Allow</b>.')}
+        <button class="ga-ok" id="nGetApp">Show me how</button>
+      </div>`;
+    modal.classList.remove('hidden');
+    modal.onclick = e => { if (e.target === modal) modal.classList.add('hidden'); };
+    $('#nGetApp').onclick = () => getApp();
+    return;
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { toast("This browser can't show notifications — try the Finn Tunes app."); return; }
+  const existing = await pushSub().catch(() => null);
+  if (existing && deviceAdded()) {
+    if (!confirm('Turn off new-music notifications on this device?')) return;
+    await existing.unsubscribe().catch(() => {});
+    localStorage.removeItem('ftPushCode');
+    toast('🔕 Notifications off'); paintNotify(); return;
+  }
+  if (existing && localStorage.ftPushCode) { codeModal(localStorage.ftPushCode); return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast("Notifications are blocked — turn them on for Finn Tunes in your device's Settings."); return; }
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    const sub = existing || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(state.push.vapidPublic) });
+    const code = 'FT1.' + myDeviceId() + '.' + await sealForFinn(JSON.stringify(sub));
+    localStorage.ftPushCode = code;
+    codeModal(code);
+    paintNotify();
+  } catch (e) { console.warn(e); toast("Couldn't turn on notifications on this device."); }
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-notify]')) { e.preventDefault(); notifyMe(); } });
