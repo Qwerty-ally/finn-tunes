@@ -1,6 +1,3 @@
-// Drop notifications (OneSignal). If it can't load (offline), the rest of the app still works.
-try { importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js'); } catch (e) { /* offline */ }
-
 // Finn Tunes app helper.
 // - Saves the app itself so it opens with no internet.
 // - Plays downloaded songs from the phone's app storage (online or offline, like Spotify).
