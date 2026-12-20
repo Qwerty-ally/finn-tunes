@@ -50,6 +50,8 @@ async function loadAlbums() {
   if (date) { const skew = new Date(date) - Date.now(); state.clockSkew = Math.abs(skew) > 3000 ? skew : 0; }
   if (d.theme) FTTheme.setSiteDefault(d.theme);
   state.about = d.about || null;
+  state.pushApp = (d.push && d.push.appId) || '';
+  setupPush();
   $('#navArtist').classList.toggle('hidden', !hasAbout());
   state.all = (d.albums || []).map(enrich);
   state.released = state.all.filter(a => a.released).sort((a, b) => b.releaseAt.localeCompare(a.releaseAt));
@@ -119,7 +121,7 @@ function showHome() {
         <span class="eyebrow">${latest ? (isNew(latest) ? '<span class="new-dot big">NEW</span> Just dropped' : 'Latest release') : 'Artist'}</span>
         <h1>${latest ? esc(latest.title) : 'Finn Shapiro'}</h1>
         <p class="muted">${latest ? `Finn Shapiro · ${year(latest.releaseAt)} · ${latest.trackCount} songs` : `${state.released.length} albums · ${songs} songs`}</p>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${latest ? `<button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a>` : ''}${canInstall() ? '<button class="chip" data-getapp>📲 Get the app</button>' : ''}${savedList().length ? '<a class="chip" href="#/downloads">⬇️ Your downloads</a>' : ''}</div>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${latest ? `<button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a>` : ''}${canInstall() ? '<button class="chip" data-getapp>📲 Get the app</button>' : ''}${savedList().length ? '<a class="chip" href="#/downloads">⬇️ Your downloads</a>' : ''}${state.pushApp ? '<button class="chip" data-notify>🔔 Get notified</button>' : ''}</div>
       </div>
     </section>
     ${!navigator.onLine ? `<a class="offline-note" href="#/downloads">📴 You're offline. Your <b>downloads</b> still play →</a>` : ''}
@@ -168,7 +170,7 @@ async function showAlbum(id) {
           <p>${artistLink()} · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}</p>
           <div class="big-countdown" data-countdown="${a.releaseAt}"></div>
           <p class="muted">Drops ${longDate(a.releaseAt)}</p>
-          <div class="soon-actions"><button class="save-btn remind" id="albumRemind">⏰ Remind me</button><button class="save-btn" id="albumShare">${SHARE_SVG} Share</button></div></div>
+          <div class="soon-actions">${state.pushApp ? '<button class="save-btn remind" data-notify>🔔 Notify me</button>' : ''}<button class="save-btn ${state.pushApp ? '' : 'remind'}" id="albumRemind">⏰ Add to calendar</button><button class="save-btn" id="albumShare">${SHARE_SVG} Share</button></div></div>
       </div>
       <div class="album-body">
         ${a.tracks.length ? `<div class="tracks" style="padding-top:20px">
@@ -711,7 +713,8 @@ if (!navigator.onLine) document.body.classList.add('offline');
 markTabs();
 refreshAppBtn();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // register once; OneSignal reuses this same helper for notifications
+  navigator.serviceWorker.getRegistration().then(r => { if (!r) navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 
 /* ---------------- downloads (saved inside the app, like Spotify) ---------------- */
@@ -947,6 +950,7 @@ function showLibrary() {
         ${tile('#/liked', '💗', 'Liked Songs', `${liked.length} song${liked.length === 1 ? '' : 's'}`, 'liked')}
         ${tile('#/downloads', '⬇️', 'Downloads', dls ? `${dls} song${dls === 1 ? '' : 's'} saved` : 'Play without internet')}
         ${L.playlists.map(pl => { const n = resolveItems(pl.items).length; return tile(`#/playlist/${pl.id}`, '🎶', pl.name, `Playlist · ${n} song${n === 1 ? '' : 's'}`); }).join('')}
+        ${state.pushApp ? `<button class="lib-tile" data-notify><span class="lib-ic">🔔</span><span><b>New music alerts</b><small>${pushOn ? 'On — you\'ll hear about every drop' : 'Get a notification when Finn drops music'}</small></span></button>` : ''}
         <button class="lib-tile new" id="libNew"><span class="lib-ic">＋</span><span><b>New playlist</b><small>Make your own mix</small></span></button>
       </div>
     </section>`;
@@ -1080,3 +1084,66 @@ function showArtist() {
     <div style="height:32px"></div>`;
   markNav();
 }
+
+/* ======================= drop notifications (OneSignal) ======================= */
+var pushOn = false, pushReady = null;
+function setupPush() {
+  if (!state.pushApp || pushReady || !('serviceWorker' in navigator) || location.protocol !== 'https:') { paintNotify(); return; }
+  pushReady = new Promise(resolve => {
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    const s = document.createElement('script');
+    s.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
+    s.defer = true;
+    s.onerror = () => resolve(null);
+    document.head.appendChild(s);
+    const scope = location.pathname.replace(/[^/]*$/, '');
+    OneSignalDeferred.push(async OneSignal => {
+      try {
+        await OneSignal.init({ appId: state.pushApp, serviceWorkerPath: scope.slice(1) + 'sw.js', serviceWorkerParam: { scope }, notifyButton: { enable: false } });
+        pushOn = !!OneSignal.User.PushSubscription.optedIn;
+        OneSignal.User.PushSubscription.addEventListener('change', e => { pushOn = !!(e.current && e.current.optedIn); paintNotify(); });
+        resolve(OneSignal);
+      } catch (e) { console.warn('notifications', e); resolve(null); }
+      paintNotify();
+    });
+  });
+}
+function paintNotify() {
+  $$('[data-notify]').forEach(b => {
+    if (b.classList.contains('lib-tile')) { const sm = b.querySelector('small'); if (sm) sm.textContent = pushOn ? "On — you'll hear about every drop" : 'Get a notification when Finn drops music'; return; }
+    b.innerHTML = pushOn ? '🔔 Notifications on' : (b.classList.contains('chip') ? '🔔 Get notified' : '🔔 Notify me');
+    b.classList.toggle('on', pushOn);
+  });
+}
+async function notifyMe() {
+  // iPhone/iPad only allow notifications in the installed app
+  if (isIOS() && !isStandalone()) {
+    const modal = $('#themeModal');
+    modal.innerHTML = `<div class="modal-card ga-card">
+        <div style="font-size:54px;line-height:1">🔔</div>
+        <h3>Get a ping when Finn drops music</h3>
+        <p class="ga-lead">On iPhone and iPad, notifications only work in the Finn Tunes app.</p>
+        ${step(1, 'Put Finn Tunes on your home screen (it takes 10 seconds).')}
+        ${step(2, 'Open <b>Finn Tunes</b> from your home screen.')}
+        ${step(3, 'Tap <b>🔔 Get notified</b> again and choose <b>Allow</b>.')}
+        <button class="ga-ok" id="nGetApp">Show me how</button>
+      </div>`;
+    modal.classList.remove('hidden');
+    modal.onclick = e => { if (e.target === modal) modal.classList.add('hidden'); };
+    $('#nGetApp').onclick = () => getApp();
+    return;
+  }
+  const OneSignal = await pushReady;
+  if (!OneSignal || !OneSignal.Notifications.isPushSupported()) { toast("This browser can't show notifications — try the Finn Tunes app."); return; }
+  if (pushOn) {
+    if (confirm('Turn off new-music notifications?')) { await OneSignal.User.PushSubscription.optOut(); pushOn = false; paintNotify(); toast('🔕 Notifications off'); }
+    return;
+  }
+  if (!OneSignal.Notifications.permission) await OneSignal.Notifications.requestPermission();
+  if (OneSignal.Notifications.permission) {
+    await OneSignal.User.PushSubscription.optIn();
+    pushOn = true; paintNotify();
+    toast("🔔 You're in! You'll get a notification the moment new music drops.");
+  } else toast('Notifications are blocked — turn them on for Finn Tunes in your phone\'s Settings.');
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-notify]')) { e.preventDefault(); notifyMe(); } });

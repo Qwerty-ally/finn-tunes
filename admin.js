@@ -315,6 +315,8 @@
       <div class="panel" id="ftNew"></div>
       <h2 class="section-h">Your albums</h2>
       <div id="ftList"></div>
+      <h2 class="section-h">🔔 Drop notifications</h2>
+      <div class="panel" id="ftPush"></div>
       <h2 class="section-h">About you</h2>
       <div class="panel" id="ftAbout"></div>
       <h2 class="section-h">Site theme</h2>
@@ -323,6 +325,7 @@
     newAlbumForm(document.getElementById('ftNew'));
     themePanel();
     aboutPanel();
+    pushPanel();
     const up = document.getElementById('ftSiteUp');
     if (up) up.onclick = async () => {
       const msg = document.getElementById('ftSiteMsg');
@@ -382,6 +385,59 @@
     };
     const h = document.getElementById('ftHideBar');
     if (h) h.onclick = () => renderBar();
+  }
+
+  /* ---------------- drop notifications ---------------- */
+  async function pushPanel() {
+    const box = document.getElementById('ftPush');
+    if (!box) return;
+    const appId = (A.data.push && A.data.push.appId) || '';
+    const repoUrl = `https://github.com/${A.owner}/${A.repo}`;
+    box.innerHTML = `
+      <p class="hint" style="margin:0 0 12px">Fans who tap <b>🔔 Get notified</b> get a notification on their phone the moment an album drops. It runs by itself once these 4 steps are done.</p>
+      <ol class="push-steps">
+        <li><b>OneSignal App ID</b> <span class="hint">(OneSignal → your app → Settings → Keys &amp; IDs)</span>
+          <div style="display:flex;gap:8px;margin-top:6px"><input type="text" id="pushApp" value="${esc(appId)}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" style="flex:1"></div></li>
+        <li><b>Give GitHub your OneSignal key.</b> Copy the <b>REST API Key</b> from the same OneSignal page, open
+          <a href="${repoUrl}/settings/secrets/actions/new" target="_blank" rel="noopener">this GitHub page</a>, type the name <code>ONESIGNAL_REST_API_KEY</code>, paste the key and press <b>Add secret</b>.</li>
+        <li><b>Let your admin add the helper.</b> Open <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">your GitHub tokens</a>, click <b>Finn Tunes admin</b> → <b>Edit</b>, set <b>Workflows</b> to <b>Read and write</b>, and save.</li>
+        <li><button class="btn primary" id="pushUp" type="button">Turn on drop notifications</button> <span class="msg" id="pushMsg"></span></li>
+      </ol>
+      <div class="hint" id="pushStatus" style="margin-top:10px"></div>`;
+    box.querySelector('#pushApp').oninput = e => { A.data.push = { ...(A.data.push || {}), appId: e.target.value.trim() }; renderBar(); };
+    box.querySelector('#pushUp').onclick = async () => {
+      const msg = box.querySelector('#pushMsg');
+      if (!(A.data.push && /^[0-9a-f-]{36}$/i.test(A.data.push.appId || ''))) { msg.textContent = 'Paste your OneSignal App ID in step 1 first.'; msg.className = 'msg error'; return; }
+      msg.textContent = 'Uploading…'; msg.className = 'msg';
+      try {
+        for (const f of ['.github/workflows/notify.yml', '.github/scripts/notify.mjs']) {
+          const r = await fetch(f + '?t=' + Date.now(), { cache: 'no-store' });
+          if (r.ok) A.extra[f] = await r.text();
+          else throw new Error('Do this from the admin on your computer (localhost:8770).');
+        }
+      } catch (err) { msg.textContent = err.message; msg.className = 'msg error'; return; }
+      const ok = await publish('Turn on drop notifications');
+      if (ok) { msg.textContent = '✅ On! Scheduled drops show below in a minute or two.'; msg.className = 'msg good'; setTimeout(pushStatus, 60000); }
+      else { msg.textContent = 'GitHub said no — do step 3 (Workflows: Read and write), then try again.'; msg.className = 'msg error'; A.extra = {}; }
+    };
+    pushStatus();
+  }
+  async function pushStatus() {
+    const el = document.getElementById('pushStatus');
+    if (!el) return;
+    try {
+      const wf = await gh(`contents/.github/workflows/notify.yml?ref=${A.branch}`, { raw: true, allow404: true });
+      const st = await gh(`contents/data/push-state.json?ref=${A.branch}`, { raw: true, allow404: true });
+      if (!wf) { el.textContent = 'Status: not turned on yet.'; return; }
+      const sched = st ? JSON.parse(st) : {};
+      const lines = A.data.albums.map(a => {
+        const s = sched[a.id];
+        if (!s) return isOut(a) ? null : `⏳ "${a.title}" — waiting for GitHub to schedule it`;
+        if (s.skipped) return null;
+        return new Date(s.sendAt) > new Date() ? `🔔 "${a.title}" — notification scheduled for ${new Date(s.sendAt).toLocaleString()}` : `✅ "${a.title}" — notification sent`;
+      }).filter(Boolean);
+      el.innerHTML = `<b>Status: on ✅</b>${lines.length ? '<br>' + lines.map(esc).join('<br>') : ''}<br><a href="https://github.com/${A.owner}/${A.repo}/actions" target="_blank" rel="noopener">See the helper's runs on GitHub</a>`;
+    } catch { el.textContent = ''; }
   }
 
   /* ---------------- about you (photo + bio) ---------------- */
