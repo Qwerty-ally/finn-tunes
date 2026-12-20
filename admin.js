@@ -327,7 +327,10 @@
         for (const f of ['index.html', 'app.js', 'admin.js', 'icons.js', 'themes.js', 'style.css', 'README.md', 'media/.gitkeep']) {
           const r = await fetch(f + '?t=' + Date.now(), { cache: 'no-store' });
           if (!r.ok) throw new Error('Could not read ' + f);
-          A.extra[f] = await r.text();
+          let text = await r.text();
+          // stamp a new version on the page's files so browsers fetch the update right away
+          if (f === 'index.html') text = text.replace(/\?v=[\w]+/g, '?v=' + Date.now().toString(36));
+          A.extra[f] = text;
         }
         msg.textContent = '';
         if (await publish('Upload Finn Tunes site')) msg.textContent = '✅ Site files uploaded!';
