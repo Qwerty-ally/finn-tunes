@@ -1,4 +1,131 @@
 {
   "artist": "Finn Shapiro",
-  "albums": []
+  "albums": [
+    {
+      "id": "3c13b5b4e84b",
+      "title": "Vintage",
+      "cover": "media/3c13b5b4e84b/1868c211910f.png",
+      "releaseAt": "2026-09-20T16:00:00.000Z",
+      "teaser": true,
+      "allowDownload": false,
+      "createdAt": "2026-12-20T14:22:53.778Z",
+      "discs": [
+        {
+          "id": "b27ef72c2278",
+          "label": "Disc 1"
+        }
+      ],
+      "tracks": [
+        {
+          "id": "4f59214ff5ed",
+          "title": "Countdown",
+          "audio": "media/3c13b5b4e84b/2ccba3e4caae.mp3",
+          "duration": 227.9,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "af66a969e1c1",
+          "title": "Party",
+          "audio": "media/3c13b5b4e84b/0deb1a73b2dc.mp3",
+          "duration": 175.4,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "8b429902981e",
+          "title": "Funny",
+          "audio": "media/3c13b5b4e84b/a825e838d285.mp3",
+          "duration": 161.3,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "faf877704811",
+          "title": "Revenge",
+          "audio": "media/3c13b5b4e84b/74f6cfc1a855.mp3",
+          "duration": 211.7,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "a47db5649906",
+          "title": "Catch Me",
+          "audio": "media/3c13b5b4e84b/e527da49ada5.mp3",
+          "duration": 197.2,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "13ddcbf4fb3b",
+          "title": "In Repair",
+          "audio": "media/3c13b5b4e84b/f12648575e73.mp3",
+          "duration": 195.6,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "83c7ba2f941c",
+          "title": "Winner",
+          "audio": "media/3c13b5b4e84b/eaf132865f0e.mp3",
+          "duration": 172.6,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "e63089cb0f62",
+          "title": "Pretty Little Eyes",
+          "audio": "media/3c13b5b4e84b/181fd451d494.mp3",
+          "duration": 190.5,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "2450c992693f",
+          "title": "W4TCH U DI3",
+          "audio": "media/3c13b5b4e84b/36e7bdd110a3.mp3",
+          "duration": 151.6,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "a2d684d0043d",
+          "title": "Mirror",
+          "audio": "media/3c13b5b4e84b/69688972238a.mp3",
+          "duration": 168.4,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "644ab43c2667",
+          "title": "Exotic",
+          "audio": "media/3c13b5b4e84b/c1b8e3aefbdb.mp3",
+          "duration": 161.7,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        },
+        {
+          "id": "f991a8bf13bf",
+          "title": "Kissmarks (Blame Me)",
+          "audio": "media/3c13b5b4e84b/655f64f27aec.mp3",
+          "duration": 169.4,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "b27ef72c2278"
+        }
+      ]
+    }
+  ],
+  "theme": "cotton-candy"
 }
