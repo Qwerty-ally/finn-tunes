@@ -61,7 +61,10 @@ function getAlbum(id) {
   const a = pool.find(x => x.id === id);
   if (!a) return null;
   if (a.released || isAdminDevice()) return a;
-  if (a.teaser) { const { tracks, ...teaser } = a; return teaser; } // countdown only
+  if (a.teaser) { // countdown + cover + tracklist, nothing playable yet
+    return { ...a, teaserOnly: true, totalDuration: 0,
+      tracks: a.tracks.map(t => ({ id: t.id, title: t.title, disc: t.disc, duration: 0, audio: null, video: null, download: null })) };
+  }
   return null;
 }
 async function api(path) { // kept for the few places that ask for an album by id
@@ -125,19 +128,6 @@ async function showAlbum(id) {
   catch { main.innerHTML = '<div class="empty-page"><h2>Album not found</h2><p><a class="chip" href="#/">Back home</a></p></div>'; return; }
   state.viewAlbum = a;
 
-  if (!a.tracks) { // teaser: not out yet
-    main.innerHTML = `
-      <div class="album-head" id="albumHead">${art(a.cover)}
-        <div><span class="eyebrow">Coming soon</span><h1>${esc(a.title)}</h1>
-          <p><b>Finn Shapiro</b> · ${a.trackCount} songs</p>
-          <div class="big-countdown" data-countdown="${a.releaseAt}"></div>
-          <p class="muted">Drops ${longDate(a.releaseAt)}</p></div>
-      </div>`;
-    tint(a);
-    tickCountdowns();
-    return;
-  }
-
   const multiDisc = a.discs.length > 1 && new Set(a.tracks.map(t => t.disc)).size > 1;
   let rows = '', lastDisc = null, num = 0;
   a.tracks.forEach((t, i) => {
@@ -160,6 +150,25 @@ async function showAlbum(id) {
     </div>`;
   });
 
+  if (a.teaserOnly) {
+    main.innerHTML = `
+      <div class="album-head" id="albumHead">${art(a.cover)}
+        <div><span class="eyebrow">Coming soon</span><h1>${esc(a.title)}</h1>
+          <p><b>Finn Shapiro</b> · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}</p>
+          <div class="big-countdown" data-countdown="${a.releaseAt}"></div>
+          <p class="muted">Drops ${longDate(a.releaseAt)}</p></div>
+      </div>
+      <div class="album-body">
+        ${a.tracks.length ? `<div class="tracks" style="padding-top:20px">
+          <div class="track-row head"><span style="text-align:center">#</span><span>Tracklist</span><span></span><span class="dur"></span></div>
+          ${rows}
+        </div>` : ''}
+      </div>`;
+    tint(a);
+    tickCountdowns();
+    return;
+  }
+
   main.innerHTML = `
     <div class="album-head" id="albumHead">${art(a.cover)}
       <div><span class="eyebrow">Album</span><h1>${esc(a.title)}</h1>
@@ -167,7 +176,7 @@ async function showAlbum(id) {
         <p class="muted" style="margin-top:6px;font-size:13px">${a.released ? 'Released' : 'Releases'} ${new Date(a.releaseAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</p></div>
     </div>
     <div class="album-body">
-      ${a.released ? '' : `<div class="preview-banner">👀 Admin preview — this album isn't out yet. It drops ${longDate(a.releaseAt)}. Fans only see a countdown.</div>`}
+      ${a.released ? '' : `<div class="preview-banner">👀 Admin preview — this album isn't out yet. It drops ${longDate(a.releaseAt)}. Fans see the cover, tracklist and countdown, but can't play anything yet.</div>`}
       <div class="album-actions">
         <button class="big-play" id="albumPlay" title="Play">${ICONS.play}</button>
         <button class="ghost-icon ${state.shuffle ? 'on' : ''}" id="albumShuffle" title="Shuffle play">${ICONS.shuffle}</button>

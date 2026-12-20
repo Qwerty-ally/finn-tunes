@@ -58,7 +58,7 @@ div.art { display: grid; place-items: center; color: var(--muted); font-size: 28
 .card-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
 .soon-tag { position: absolute; left: 8px; top: 8px; background: #000c; backdrop-filter: blur(6px); color: var(--warn); font-size: 11px; font-weight: 800; padding: 5px 9px; border-radius: 99px; letter-spacing: .06em; text-transform: uppercase; }
-.card.soon .art { filter: saturate(.6) brightness(.8); }
+
 .empty { color: var(--muted); padding: 24px 0; }
 
 /* ---------- album page ---------- */
