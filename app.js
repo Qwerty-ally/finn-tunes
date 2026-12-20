@@ -1,0 +1,551 @@
+/* Finn Tunes — public site */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = s => {
+  if (!isFinite(s) || s < 0) s = 0;
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+};
+const fmtLong = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`; };
+const year = iso => new Date(iso).getFullYear();
+const longDate = iso => new Date(iso).toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const art = (url, cls = '') => url ? `<img class="art ${cls}" src="${esc(url)}" alt="" loading="lazy">` : `<div class="art ${cls}">♪</div>`;
+
+const main = $('#main');
+const audio = new Audio();
+audio.preload = 'auto';
+const video = $('#nowVideo');
+
+const state = {
+  all: [], released: [], upcoming: [], clockSkew: 0,
+  queue: [], index: -1, shuffle: false, repeat: 'off',
+  wantVideo: false, panelOpen: localStorage.ftPanel !== 'off', viewAlbum: null,
+};
+const serverNow = () => Date.now() + state.clockSkew;
+
+// All album info lives in data/albums.json (written by the #admin page).
+const isAdminDevice = () => !!localStorage.ftToken;
+
+function enrich(a) {
+  const allowDl = !!a.allowDownload;
+  const tracks = (a.tracks || []).map(t => ({
+    ...t,
+    download: allowDl ? t.audio : null,
+    downloadName: `Finn Shapiro - ${t.title}${(t.audio.match(/\.[a-z0-9]+$/i) || [''])[0]}`,
+  }));
+  return {
+    ...a, tracks, artist: 'Finn Shapiro', discs: a.discs && a.discs.length ? a.discs : [{ id: 'd1', label: 'Disc 1' }],
+    released: new Date(a.releaseAt).getTime() <= serverNow(),
+    trackCount: tracks.length,
+    totalDuration: tracks.reduce((n, t) => n + (t.duration || 0), 0),
+  };
+}
+
+async function loadAlbums() {
+  const r = await fetch('data/albums.json?t=' + Date.now(), { cache: 'no-store' });
+  const d = r.ok ? await r.json() : { albums: [] };
+  const date = r.headers.get('Date');
+  if (date) { const skew = new Date(date) - Date.now(); state.clockSkew = Math.abs(skew) > 3000 ? skew : 0; }
+  if (d.theme) FTTheme.setSiteDefault(d.theme);
+  state.all = (d.albums || []).map(enrich);
+  state.released = state.all.filter(a => a.released).sort((a, b) => b.releaseAt.localeCompare(a.releaseAt));
+  state.upcoming = state.all.filter(a => !a.released && a.teaser).sort((a, b) => a.releaseAt.localeCompare(b.releaseAt));
+  renderSidebar();
+}
+
+function getAlbum(id) {
+  const draft = window.FTAdmin && window.FTAdmin.draft();
+  const pool = draft ? draft.map(enrich) : state.all || [];
+  const a = pool.find(x => x.id === id);
+  if (!a) return null;
+  if (a.released || isAdminDevice()) return a;
+  if (a.teaser) { const { tracks, ...teaser } = a; return teaser; } // countdown only
+  return null;
+}
+async function api(path) { // kept for the few places that ask for an album by id
+  const id = path.split('/').pop();
+  const a = getAlbum(id);
+  if (!a) throw new Error('404');
+  return a;
+}
+
+/* ---------------- views ---------------- */
+function renderSidebar() {
+  const cur = current();
+  $('#sideAlbums').innerHTML = state.released.map(a => `
+    <a class="side-album ${cur && cur.albumId === a.id ? 'now' : ''}" href="#/album/${a.id}" data-id="${a.id}">
+      ${art(a.cover)}<span><b>${esc(a.title)}</b><small>Album · ${year(a.releaseAt)}</small></span>
+    </a>`).join('') || '<p class="muted" style="padding:0 12px;font-size:14px">No albums yet</p>';
+  markNav();
+}
+
+function markNav() {
+  const m = location.hash.match(/album\/([\w-]+)/);
+  $$('.side-album').forEach(el => el.classList.toggle('active', !!m && el.dataset.id === m[1]));
+  $('#navHome').classList.toggle('active', !m);
+}
+
+function albumCard(a) {
+  return `<a class="card ${a.released ? '' : 'soon'}" href="#/album/${a.id}">
+    <div class="card-art">${art(a.cover)}
+      ${a.released ? `<button class="card-play" data-play="${a.id}" title="Play ${esc(a.title)}">${ICONS.play}</button>` : '<span class="soon-tag">Coming soon</span>'}
+    </div>
+    <div class="card-title">${esc(a.title)}</div>
+    <div class="card-sub">${a.released ? `${year(a.releaseAt)} · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}` : `Drops in <span data-countdown="${a.releaseAt}"></span>`}</div>
+  </a>`;
+}
+
+function showHome() {
+  state.viewAlbum = null;
+  const latest = state.released[0];
+  const songs = state.released.reduce((n, a) => n + a.trackCount, 0);
+  main.innerHTML = `
+    <section class="hero">
+      ${latest ? art(latest.cover) : ''}
+      <div>
+        <span class="eyebrow">${latest ? 'Latest release' : 'Artist'}</span>
+        <h1>${latest ? esc(latest.title) : 'Finn Shapiro'}</h1>
+        <p class="muted">${latest ? `Finn Shapiro · ${year(latest.releaseAt)} · ${latest.trackCount} songs` : `${state.released.length} albums · ${songs} songs`}</p>
+        ${latest ? `<div style="display:flex;gap:12px;align-items:center"><button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a></div>` : ''}
+      </div>
+    </section>
+    ${state.upcoming.length ? `<section class="shelf"><h2>Coming soon</h2><div class="grid">${state.upcoming.map(albumCard).join('')}</div></section>` : ''}
+    <section class="shelf"><h2>Albums by Finn Shapiro</h2>
+      ${state.released.length ? `<div class="grid">${state.released.map(albumCard).join('')}</div>` : '<p class="empty">No albums out yet — check back soon!</p>'}
+    </section>
+    <div style="height:32px"></div>`;
+  tickCountdowns();
+}
+
+async function showAlbum(id) {
+  let a;
+  try { a = await api('/api/albums/' + encodeURIComponent(id)); }
+  catch { main.innerHTML = '<div class="empty-page"><h2>Album not found</h2><p><a class="chip" href="#/">Back home</a></p></div>'; return; }
+  state.viewAlbum = a;
+
+  if (!a.tracks) { // teaser: not out yet
+    main.innerHTML = `
+      <div class="album-head" id="albumHead">${art(a.cover)}
+        <div><span class="eyebrow">Coming soon</span><h1>${esc(a.title)}</h1>
+          <p><b>Finn Shapiro</b> · ${a.trackCount} songs</p>
+          <div class="big-countdown" data-countdown="${a.releaseAt}"></div>
+          <p class="muted">Drops ${longDate(a.releaseAt)}</p></div>
+      </div>`;
+    tint(a);
+    tickCountdowns();
+    return;
+  }
+
+  const multiDisc = a.discs.length > 1 && new Set(a.tracks.map(t => t.disc)).size > 1;
+  let rows = '', lastDisc = null, num = 0;
+  a.tracks.forEach((t, i) => {
+    if (t.disc !== lastDisc) {
+      lastDisc = t.disc; num = 0;
+      if (multiDisc) {
+        const d = a.discs.find(x => x.id === t.disc);
+        rows += `<div class="disc-row">${ICONS.disc}<span>${esc(d ? d.label : '')}</span></div>`;
+      }
+    }
+    num++;
+    rows += `<div class="track-row" data-i="${i}" data-tid="${t.id}">
+      <span class="num"><span class="n">${num}</span><span class="pi">${ICONS.play}</span><span class="eq"><i></i><i></i><i></i></span></span>
+      <span class="t"><b>${esc(t.title)}</b><small>Finn Shapiro</small></span>
+      <span class="acts">
+        ${t.video ? `<button class="chip" data-video="${i}" title="Watch the music video">${ICONS.video} Video</button>` : ''}
+        ${t.download ? `<a class="icon-btn" href="${esc(t.download)}" download="${esc(t.downloadName)}" title="Download" data-dl>${ICONS.download}</a>` : ''}
+      </span>
+      <span class="dur">${fmt(t.duration)}</span>
+    </div>`;
+  });
+
+  main.innerHTML = `
+    <div class="album-head" id="albumHead">${art(a.cover)}
+      <div><span class="eyebrow">Album</span><h1>${esc(a.title)}</h1>
+        <p><b>Finn Shapiro</b> · ${year(a.releaseAt)} · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}, <span class="muted">${fmtLong(a.totalDuration)}</span></p>
+        <p class="muted" style="margin-top:6px;font-size:13px">${a.released ? 'Released' : 'Releases'} ${new Date(a.releaseAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</p></div>
+    </div>
+    <div class="album-body">
+      ${a.released ? '' : `<div class="preview-banner">👀 Admin preview — this album isn't out yet. It drops ${longDate(a.releaseAt)}. Fans only see a countdown.</div>`}
+      <div class="album-actions">
+        <button class="big-play" id="albumPlay" title="Play">${ICONS.play}</button>
+        <button class="ghost-icon ${state.shuffle ? 'on' : ''}" id="albumShuffle" title="Shuffle play">${ICONS.shuffle}</button>
+      </div>
+      <div class="tracks">
+        <div class="track-row head"><span style="text-align:center">#</span><span>Title</span><span></span><span class="dur">${ICONS.clock}</span></div>
+        ${rows}
+      </div>
+    </div>`;
+  tint(a);
+  highlightPlaying();
+
+  $('#albumPlay').onclick = () => {
+    const cur = current();
+    if (cur && cur.albumId === a.id) togglePlay();
+    else playAlbum(a, state.shuffle ? Math.floor(Math.random() * a.tracks.length) : 0);
+  };
+  $('#albumShuffle').onclick = () => {
+    setShuffle(true);
+    playAlbum(a, Math.floor(Math.random() * a.tracks.length));
+  };
+  $$('.track-row[data-i]').forEach(row => row.addEventListener('click', e => {
+    if (e.target.closest('[data-dl]')) return;
+    const i = +row.dataset.i;
+    const vbtn = e.target.closest('[data-video]');
+    const cur = current();
+    if (!vbtn && cur && cur.id === a.tracks[i].id && cur.albumId === a.id) return togglePlay();
+    playAlbum(a, i, vbtn ? true : undefined);
+  }));
+}
+
+function tint(a) {
+  const head = $('#albumHead');
+  const img = head && head.querySelector('img');
+  if (!img) return;
+  const go = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 12;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0, 12, 12);
+      const d = x.getImageData(0, 0, 12, 12).data;
+      let r = 0, g = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+      const n = d.length / 4;
+      const f = v => (FTTheme.isLight() ? v / n * 0.45 + 255 * 0.55 : v / n * 0.75) | 0;
+      const col = `rgb(${f(r)},${f(g)},${f(b)})`;
+      head.style.setProperty('--tint', col);
+      main.style.setProperty('--album-tint', col);
+    } catch { /* ignore */ }
+  };
+  img.complete ? go() : img.addEventListener('load', go);
+}
+
+/* ---------------- countdowns ---------------- */
+let refreshing = false;
+function tickCountdowns() {
+  $$('[data-countdown]').forEach(el => {
+    const ms = new Date(el.dataset.countdown) - serverNow();
+    if (ms > 0) {
+      const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5), m = Math.floor(ms % 36e5 / 6e4), s = Math.floor(ms % 6e4 / 1e3);
+      el.textContent = (d ? `${d}d ` : '') + `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
+    } else {
+      el.textContent = 'Out now!';
+      if (!refreshing) {
+        refreshing = true;
+        setTimeout(async () => { try { await loadAlbums(); await route(true); } finally { refreshing = false; } }, 1200);
+      }
+    }
+  });
+}
+setInterval(tickCountdowns, 1000);
+setInterval(() => loadAlbums().then(() => { if (!state.viewAlbum && !location.hash.includes('album')) showHome(); }).catch(() => {}), 5 * 60 * 1000);
+
+/* ---------------- router ---------------- */
+async function route(keepScroll) {
+  const adminMode = /^#\/?admin/.test(location.hash);
+  document.body.classList.toggle('admin-mode', adminMode);
+  $('#adminRoot').classList.toggle('hidden', !adminMode);
+  if (adminMode) { audio.pause(); if (window.FTAdmin) window.FTAdmin.open(); return; }
+  const m = location.hash.match(/^#\/album\/([\w-]+)/);
+  if (m) await showAlbum(m[1]); else showHome();
+  markNav();
+  if (!keepScroll) main.scrollTop = 0;
+}
+window.addEventListener('hashchange', () => route());
+
+main.addEventListener('click', async e => {
+  const b = e.target.closest('[data-play]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const cur = current();
+  if (cur && cur.albumId === b.dataset.play) return togglePlay();
+  try { playAlbum(await api('/api/albums/' + b.dataset.play), 0); } catch { /* ignore */ }
+});
+
+/* ---------------- player ---------------- */
+function current() { return state.queue[state.index]; }
+
+function playAlbum(a, i = 0, video) {
+  if (!a.tracks || !a.tracks.length) return;
+  state.queue = a.tracks.map(t => ({ ...t, albumId: a.id, albumTitle: a.title, cover: a.cover }));
+  if (video !== undefined) state.wantVideo = video;
+  loadTrack(i, true);
+  if (video) openPanel(true);
+}
+
+function loadTrack(i, autoplay = true) {
+  const t = state.queue[i];
+  if (!t) return;
+  state.index = i;
+  audio.src = t.audio;
+  if (autoplay) audio.play().catch(() => {});
+  renderNow();
+  applyMode();
+  highlightPlaying();
+  renderSidebar();
+  if (state.panelOpen) openPanel(true);
+}
+
+function togglePlay() {
+  if (!current()) {
+    const a = state.viewAlbum && state.viewAlbum.tracks ? state.viewAlbum : null;
+    if (a) playAlbum(a, 0);
+    else if (state.released[0]) api('/api/albums/' + state.released[0].id).then(x => playAlbum(x, 0));
+    return;
+  }
+  audio.paused ? audio.play().catch(() => {}) : audio.pause();
+}
+
+function next(auto) {
+  if (!state.queue.length) return;
+  if (auto && state.repeat === 'one') { audio.currentTime = 0; audio.play(); return; }
+  let i;
+  if (state.shuffle && state.queue.length > 1) {
+    do { i = Math.floor(Math.random() * state.queue.length); } while (i === state.index);
+  } else i = state.index + 1;
+  if (i >= state.queue.length) {
+    if (state.repeat === 'all' || !auto) i = 0;
+    else { audio.pause(); audio.currentTime = 0; return; }
+  }
+  loadTrack(i, true);
+}
+
+function prev() {
+  if (!state.queue.length) return;
+  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  loadTrack(Math.max(0, state.index - 1), true);
+}
+
+function setShuffle(on) {
+  state.shuffle = on;
+  $('#shuffleBtn').classList.toggle('on', on);
+  const s = $('#albumShuffle'); if (s) s.classList.toggle('on', on);
+  renderUpNext();
+}
+
+function cycleRepeat() {
+  state.repeat = { off: 'all', all: 'one', one: 'off' }[state.repeat];
+  const b = $('#repeatBtn');
+  b.classList.toggle('on', state.repeat !== 'off');
+  b.innerHTML = ICONS.repeat + (state.repeat === 'one' ? '<span class="one">1</span>' : '');
+  b.title = { off: 'Repeat', all: 'Repeat album', one: 'Repeat song' }[state.repeat];
+}
+
+function renderNow() {
+  const t = current();
+  if (!t) return;
+  $('#pCover').innerHTML = art(t.cover);
+  $('#pTitle').textContent = t.title;
+  $('#nowCover').innerHTML = art(t.cover);
+  $('#nowTitle').textContent = t.title;
+  const link = $('#nowAlbumLink');
+  link.textContent = t.albumTitle;
+  link.href = `#/album/${t.albumId}`;
+  document.title = `${t.title} · Finn Shapiro`;
+  renderUpNext();
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: t.title, artist: 'Finn Shapiro', album: t.albumTitle,
+      artwork: t.cover ? [{ src: new URL(t.cover, location.href).href, sizes: '512x512' }] : [],
+    });
+  }
+}
+
+function renderUpNext() {
+  const box = $('#upNext');
+  if (!state.queue.length) return;
+  if (state.shuffle) { box.innerHTML = '<p class="muted" style="margin:0;font-size:14px">Shuffle is on — anything could be next 🎲</p>'; return; }
+  const items = state.queue.slice(state.index + 1, state.index + 6);
+  if (!items.length && state.repeat === 'all') items.push(state.queue[0]);
+  box.innerHTML = items.map(t => `<div class="up-item" data-up="${state.queue.indexOf(t)}">${art(t.cover)}<div><b>${esc(t.title)}</b><small>Finn Shapiro${t.video ? ' · has video' : ''}</small></div></div>`).join('')
+    || '<p class="muted" style="margin:0;font-size:14px">That\'s the last song.</p>';
+}
+$('#upNext').addEventListener('click', e => { const it = e.target.closest('[data-up]'); if (it) loadTrack(+it.dataset.up, true); });
+
+function highlightPlaying() {
+  const t = current();
+  $$('.track-row[data-tid]').forEach(r => {
+    const on = !!t && r.dataset.tid === t.id && state.viewAlbum && state.viewAlbum.id === t.albumId;
+    r.classList.toggle('playing', on);
+    r.classList.toggle('paused', on && audio.paused);
+  });
+  const ap = $('#albumPlay');
+  if (ap) ap.innerHTML = t && state.viewAlbum && t.albumId === state.viewAlbum.id && !audio.paused ? ICONS.pause : ICONS.play;
+  $$('[data-play]').forEach(b => { b.innerHTML = t && b.dataset.play === t.albumId && !audio.paused ? ICONS.pause : ICONS.play; b.classList.toggle('on', !!t && b.dataset.play === t.albumId && !audio.paused); });
+}
+
+function setPlayIcon() {
+  const playing = !audio.paused;
+  $('#playBtn').innerHTML = playing ? ICONS.pause : ICONS.play;
+  $('#playBtn').title = playing ? 'Pause' : 'Play';
+  highlightPlaying();
+  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+}
+
+/* ---------------- song / video mode ---------------- */
+const videoOn = () => { const t = current(); return !!(state.wantVideo && t && t.video); };
+
+function applyMode() {
+  const t = current();
+  const has = !!(t && t.video), on = videoOn();
+  $('#modeSwitch').classList.toggle('hidden', !has);
+  $$('#modeSwitch button').forEach(b => b.classList.toggle('active', b.dataset.mode === (on ? 'video' : 'song')));
+  $('#pVideo').classList.toggle('hidden', !has);
+  $('#pVideo').classList.toggle('on', on);
+  $('#pVideo').title = on ? 'Switch back to the song' : 'Switch to the music video';
+  $('#videoWrap').classList.toggle('hidden', !on);
+  $('#nowCover').classList.toggle('hidden', on);
+  if (on) {
+    if (video.dataset.src !== t.video) { video.dataset.src = t.video; video.src = t.video; }
+    syncVideo(true);
+  } else if (!video.paused) video.pause();
+}
+
+function setMode(mode) {
+  state.wantVideo = mode === 'video';
+  applyMode();
+  if (state.wantVideo) openPanel(true);
+}
+
+// The song (audio) is the master clock; the muted video follows it.
+// videoOffset = seconds into the video where the song starts.
+function syncVideo(force) {
+  if (!videoOn()) return;
+  const t = current();
+  const target = audio.currentTime + (t.videoOffset || 0);
+  if (target < 0 || (video.duration && target > video.duration)) {
+    if (!video.paused) video.pause();
+    if (target < 0 && video.currentTime > 0.05) video.currentTime = 0;
+    return;
+  }
+  if (video.readyState < 1) return;
+  const drift = video.currentTime - target;
+  if (force || Math.abs(drift) > 0.3) { video.currentTime = target; video.playbackRate = 1; }
+  else if (Math.abs(drift) > 0.05) video.playbackRate = drift > 0 ? 0.94 : 1.06;
+  else video.playbackRate = 1;
+  if (!audio.paused && video.paused) video.play().catch(() => {});
+  if (audio.paused && !video.paused) video.pause();
+}
+video.addEventListener('loadedmetadata', () => syncVideo(true));
+video.addEventListener('click', togglePlay);
+$('#modeSwitch').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
+$('#pVideo').onclick = () => setMode(videoOn() ? 'song' : 'video');
+$('#fsBtn').onclick = () => {
+  const w = $('#videoWrap');
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (w.requestFullscreen) w.requestFullscreen();
+  else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+};
+
+/* ---------------- panel ---------------- */
+function openPanel(open) {
+  if (open && !current()) return;
+  $('#nowPanel').classList.toggle('hidden', !open);
+  $('#panelBtn').classList.toggle('on', open);
+  if (open !== undefined) { state.panelOpen = open; localStorage.ftPanel = open ? 'on' : 'off'; }
+  if (open) syncVideo(true);
+}
+$('#closePanel').onclick = () => openPanel(false);
+$('#panelBtn').onclick = () => openPanel($('#nowPanel').classList.contains('hidden'));
+$('#pCover').onclick = () => openPanel(true);
+$('#pTitle').onclick = () => { const t = current(); if (t) location.hash = `#/album/${t.albumId}`; };
+
+/* ---------------- audio events / controls ---------------- */
+const seek = $('#seek');
+let seeking = false;
+function paintRange(el) { el.style.setProperty('--p', (el.value - el.min) / (el.max - el.min) * 100 + '%'); }
+function updateSeek() {
+  if (seeking) return;
+  const d = audio.duration || current()?.duration || 0;
+  seek.value = d ? audio.currentTime / d * 1000 : 0;
+  paintRange(seek);
+  $('#curTime').textContent = fmt(audio.currentTime);
+  $('#durTime').textContent = fmt(d);
+}
+seek.addEventListener('input', () => {
+  seeking = true; paintRange(seek);
+  $('#curTime').textContent = fmt(seek.value / 1000 * (audio.duration || 0));
+});
+seek.addEventListener('change', () => {
+  seeking = false;
+  if (audio.duration) audio.currentTime = seek.value / 1000 * audio.duration;
+});
+
+audio.addEventListener('timeupdate', () => { updateSeek(); syncVideo(false); });
+audio.addEventListener('loadedmetadata', updateSeek);
+audio.addEventListener('play', () => { setPlayIcon(); syncVideo(true); });
+audio.addEventListener('playing', () => syncVideo(true));
+audio.addEventListener('pause', () => { setPlayIcon(); if (!video.paused) video.pause(); });
+audio.addEventListener('waiting', () => { if (!video.paused) video.pause(); });
+audio.addEventListener('seeked', () => syncVideo(true));
+audio.addEventListener('ended', () => next(true));
+
+$('#playBtn').onclick = togglePlay;
+$('#nextBtn').onclick = () => next(false);
+$('#prevBtn').onclick = prev;
+$('#shuffleBtn').onclick = () => setShuffle(!state.shuffle);
+$('#repeatBtn').onclick = cycleRepeat;
+
+const vol = $('#vol');
+vol.value = localStorage.ftVol ?? 80;
+function applyVol() {
+  audio.volume = vol.value / 100;
+  paintRange(vol);
+  $('#muteBtn').innerHTML = audio.muted || +vol.value === 0 ? ICONS.mute : ICONS.vol;
+  localStorage.ftVol = vol.value;
+}
+vol.addEventListener('input', () => { audio.muted = false; applyVol(); });
+$('#muteBtn').onclick = () => { audio.muted = !audio.muted; applyVol(); };
+applyVol();
+paintRange(seek);
+
+if ('mediaSession' in navigator) {
+  navigator.mediaSession.setActionHandler('play', () => audio.play());
+  navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+  navigator.mediaSession.setActionHandler('nexttrack', () => next(false));
+  navigator.mediaSession.setActionHandler('previoustrack', prev);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select') && e.target.type !== 'range') return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  else if (e.code === 'ArrowRight' && e.shiftKey) next(false);
+  else if (e.code === 'ArrowLeft' && e.shiftKey) prev();
+  else if (e.code === 'ArrowRight') audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+  else if (e.code === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5);
+  else if (e.key === 'v' && current()?.video) setMode(videoOn() ? 'song' : 'video');
+});
+
+/* ---------------- themes ---------------- */
+function themeLabel() { $('#themeName').textContent = FTTheme.THEMES[FTTheme.current].name; }
+function openThemes() {
+  const modal = $('#themeModal');
+  const sw = (id, t) => `<button class="swatch ${id === FTTheme.current ? 'on' : ''}" data-theme="${id}"
+      style="--sbg:${t.bg};--sbg2:${t.bg2};--sacc:${t.accent};--stext:${t.text};--spink:${t.pink}">
+      <span class="sw-prev"><span class="s1"></span><span class="s2">Aa</span><span class="s3"></span></span>
+      <span class="sw-name">${esc(t.name)}${id === FTTheme.siteDefault ? '<small class="muted">Finn&#39;s pick</small>' : ''}</span></button>`;
+  const group = mode => Object.entries(FTTheme.THEMES).filter(([, t]) => t.mode === mode).map(([id, t]) => sw(id, t)).join('');
+  modal.innerHTML = `<div class="modal-card theme-card">
+      <div class="modal-head"><h3>🎨 Pick a theme</h3><button class="icon-btn" data-close>${ICONS.close}</button></div>
+      <h4>🌙 Dark</h4><div class="theme-grid">${group('dark')}</div>
+      <h4>☀️ Light</h4><div class="theme-grid">${group('light')}</div>
+      <div class="theme-foot"><span class="muted" style="font-size:13px">Your pick is saved on this device.</span>
+        <button class="btn small" data-reset>Use Finn&#39;s pick (${esc(FTTheme.THEMES[FTTheme.siteDefault].name)})</button></div>
+    </div>`;
+  modal.classList.remove('hidden');
+}
+$('#themeModal').addEventListener('click', e => {
+  const m = $('#themeModal');
+  const s = e.target.closest('[data-theme]');
+  if (s) { FTTheme.choose(s.dataset.theme); $$('.swatch', m).forEach(x => x.classList.toggle('on', x === s)); return; }
+  if (e.target.closest('[data-reset]')) { FTTheme.choose(null); openThemes(); return; }
+  if (e.target === m || e.target.closest('[data-close]')) m.classList.add('hidden');
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#themeModal').classList.add('hidden'); });
+document.addEventListener('ft-theme', () => { themeLabel(); if (state.viewAlbum && state.viewAlbum.id) tint(state.viewAlbum); });
+$('#themeBtn').onclick = openThemes;
+$('#themeFab').onclick = openThemes;
+themeLabel();
+
+/* ---------------- start ---------------- */
+loadAlbums().catch(() => { state.all = []; state.released = []; state.upcoming = []; }).then(() => route());

@@ -1,0 +1,912 @@
+/* Finn Tunes — admin page (open the site with #admin at the end of the link).
+ * Unlocking needs your "secret code": a GitHub token that can edit this site's repo.
+ * Everything you upload is saved straight into the GitHub repo, and GitHub Pages
+ * puts it live about a minute later. */
+(() => {
+  const API = localStorage.ftApiBase || 'https://api.github.com';
+  const MAX_MB = 95; // GitHub refuses files over 100 MB
+  const root = document.getElementById('adminRoot');
+  const A = {
+    token: localStorage.ftToken || '', owner: '', repo: '', branch: 'main',
+    data: null, published: null, files: new Map(), deletes: new Set(),
+    openAlbums: new Set(), busy: false, urls: new Map(), started: false, extra: {},
+  };
+  try { Object.assign(A, JSON.parse(localStorage.ftRepo || '{}')); } catch { /* ignore */ }
+
+  const rid = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const extOf = name => ((name || '').toLowerCase().match(/\.[a-z0-9]{1,8}$/) || [''])[0];
+  const prettyName = f => f.replace(/\.[^.]+$/, '').replace(/^\s*\d+\s*[-_.)]*\s*/, '').replace(/_/g, ' ').trim() || 'Untitled';
+  const norm = s => s.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, '');
+  const toLocalInput = iso => { const d = new Date(iso); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
+  const fromLocalInput = v => (v ? new Date(v) : new Date()).toISOString();
+  const isOut = a => new Date(a.releaseAt) <= new Date();
+  const mb = f => (f.size / 1048576).toFixed(1) + ' MB';
+
+  function guessRepo() {
+    const m = location.hostname.match(/^([\w-]+)\.github\.io$/i);
+    const seg = location.pathname.split('/').filter(Boolean)[0];
+    return m ? { owner: m[1], repo: seg || `${m[1]}.github.io` } : { owner: A.owner || '', repo: A.repo || 'finn-tunes' };
+  }
+
+  // A file you just picked (not published yet) plays from your computer; otherwise from the site.
+  function src(path) {
+    if (!path) return '';
+    if (A.files.has(path)) {
+      if (!A.urls.has(path)) A.urls.set(path, URL.createObjectURL(A.files.get(path)));
+      return A.urls.get(path);
+    }
+    return path;
+  }
+
+  /* ---------------- GitHub ---------------- */
+  function ghError(status, message) {
+    if (status === 401) return 'That secret code didn\'t work (the token is wrong or expired).';
+    if (status === 403 || status === 404) return `Your secret code can't change ${A.owner}/${A.repo}. Make sure the token has "Contents: Read and write" for that repo. (${message || status})`;
+    if (status === 409) return 'The repo is empty — upload the Finn Tunes site files to it first.';
+    if (status === 422) return 'GitHub rejected the upload: ' + (message || 'invalid data') + '. Files must be under 100 MB.';
+    return `GitHub error ${status}: ${message || 'unknown'}`;
+  }
+
+  async function gh(path, opts = {}) {
+    const url = `${API}/repos/${A.owner}/${A.repo}${path ? '/' + path : ''}`;
+    const r = await fetch(url, {
+      method: opts.method || 'GET', cache: 'no-store',
+      headers: {
+        Authorization: `Bearer ${A.token}`,
+        Accept: opts.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json',
+        ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+    if (opts.allow404 && r.status === 404) return null;
+    if (!r.ok) { let m = ''; try { m = (await r.json()).message; } catch { /* ignore */ } throw new Error(ghError(r.status, m)); }
+    return opts.raw ? r.text() : r.json();
+  }
+
+  function readBase64(file) {
+    return new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(String(fr.result).split(',')[1] || '');
+      fr.onerror = () => rej(new Error('Could not read ' + file.name));
+      fr.readAsDataURL(file);
+    });
+  }
+
+  async function uploadBlob(file, onProgress) {
+    const b64 = await readBase64(file);
+    return new Promise((res, rej) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', `${API}/repos/${A.owner}/${A.repo}/git/blobs`);
+      x.setRequestHeader('Authorization', `Bearer ${A.token}`);
+      x.setRequestHeader('Accept', 'application/vnd.github+json');
+      x.setRequestHeader('Content-Type', 'application/json');
+      x.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded / e.total);
+      x.onload = () => {
+        let d = {}; try { d = JSON.parse(x.responseText); } catch { /* ignore */ }
+        x.status < 300 ? res(d.sha) : rej(new Error(ghError(x.status, d.message)));
+      };
+      x.onerror = () => rej(new Error('Network error while uploading ' + file.name));
+      x.send('{"encoding":"base64","content":"' + b64 + '"}');
+    });
+  }
+
+  // One publish = one commit containing every new file, every removed file and the new albums.json.
+  async function publish(message) {
+    if (A.busy) return;
+    A.busy = true;
+    renderBar('Publishing…', 0);
+    try {
+      const ref = await gh(`git/ref/heads/${A.branch}`);
+      const base = ref.object.sha;
+      const baseCommit = await gh(`git/commits/${base}`);
+      const tree = [];
+      const files = [...A.files.entries()].filter(([p]) => JSON.stringify(A.data).includes(p));
+      const total = files.reduce((n, [, f]) => n + f.size, 0) || 1;
+      let done = 0;
+      for (const [path, file] of files) {
+        const sha = await uploadBlob(file, p => renderBar(`Uploading ${file.name}…`, (done + p * file.size) / total));
+        done += file.size;
+        tree.push({ path, mode: '100644', type: 'blob', sha });
+      }
+      renderBar('Saving album info…', 1);
+      for (const path of A.deletes) tree.push({ path, mode: '100644', type: 'blob', sha: null });
+      tree.push({ path: 'data/albums.json', mode: '100644', type: 'blob', content: JSON.stringify(A.data, null, 2) + '\n' });
+      for (const [path, content] of Object.entries(A.extra)) tree.push({ path, mode: '100644', type: 'blob', content });
+      const newTree = await gh('git/trees', { method: 'POST', body: { base_tree: baseCommit.tree.sha, tree } });
+      const commit = await gh('git/commits', { method: 'POST', body: { message, tree: newTree.sha, parents: [base] } });
+      await gh(`git/refs/heads/${A.branch}`, { method: 'PATCH', body: { sha: commit.sha } });
+      A.published = clone(A.data);
+      if (A.data.theme) FTTheme.setSiteDefault(A.data.theme);
+      A.files.clear();
+      A.deletes.clear();
+      A.extra = {};
+      A.busy = false;
+      renderList();
+      renderBar('✅ Published! Your site updates in about a minute.', null, 'good');
+      return true;
+    } catch (e) {
+      A.busy = false;
+      renderBar(e.message, null, 'error');
+      return false;
+    }
+  }
+
+  const dirty = () => A.data && (JSON.stringify(A.data) !== JSON.stringify(A.published) || A.files.size > 0 || A.deletes.size > 0 || Object.keys(A.extra).length > 0);
+  window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+  function stage(file, albumId) {
+    const path = `media/${albumId}/${rid()}${extOf(file.name)}`;
+    A.files.set(path, file);
+    return path;
+  }
+  function unstage(path) {
+    if (!path) return;
+    if (A.files.has(path)) A.files.delete(path);
+    else A.deletes.add(path);
+  }
+  function tooBig(file) {
+    if (file.size > MAX_MB * 1048576) {
+      alert(`"${file.name}" is ${mb(file)}. GitHub only allows files under 100 MB — make it smaller first (for videos, HandBrake's "Fast 1080p" preset works well).`);
+      return true;
+    }
+    return false;
+  }
+  const getDuration = file => new Promise(res => {
+    const el = document.createElement(file.type.startsWith('video') ? 'video' : 'audio');
+    const u = URL.createObjectURL(file);
+    el.preload = 'metadata';
+    el.onloadedmetadata = () => { res(isFinite(el.duration) ? Math.round(el.duration * 10) / 10 : 0); URL.revokeObjectURL(u); };
+    el.onerror = () => { res(0); URL.revokeObjectURL(u); };
+    el.src = u;
+  });
+
+  function normalize(a) {
+    if (!a.discs || !a.discs.length) a.discs = [{ id: rid(), label: 'Disc 1' }];
+    const ids = a.discs.map(d => d.id);
+    a.tracks.forEach(t => { if (!ids.includes(t.disc)) t.disc = ids[0]; });
+    a.tracks = a.tracks.map((t, i) => [t, i]).sort((x, y) => ids.indexOf(x[0].disc) - ids.indexOf(y[0].disc) || x[1] - y[1]).map(x => x[0]);
+  }
+
+  /* ---------------- screens ---------------- */
+  function shell(inner) {
+    root.innerHTML = `
+      <header class="admin-top">
+        <a href="#/" class="logo"><span class="logo-mark">♪</span> Finn Tunes</a><span class="badge">Admin</span>
+        <span class="spacer"></span>
+        <a class="btn small" href="#/">View site</a>
+        ${A.data ? '<button class="btn small" id="ftLock">Lock</button>' : ''}
+      </header>
+      <main class="admin-main">${inner}</main>
+      <div id="syncModal" class="modal hidden"></div>`;
+    const lockBtn = document.getElementById('ftLock');
+    if (lockBtn) lockBtn.onclick = () => {
+      if (dirty() && !confirm('You have unpublished changes. Lock anyway and lose them?')) return;
+      localStorage.removeItem('ftToken');
+      A.token = ''; A.data = null; A.extra = {}; A.files.clear(); A.deletes.clear();
+      showLogin();
+    };
+  }
+
+  /* ---------------- secret code ----------------
+   * The GitHub token is locked (AES-GCM, key from PBKDF2 of your code) and saved as
+   * data/admin-key.json in the site. Typing the code unlocks it in your browser. */
+  const b64 = buf => { let s = ''; new Uint8Array(buf).forEach(b => { s += String.fromCharCode(b); }); return btoa(s); };
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  async function keyFrom(code, salt, iter) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function lockSecret(code, obj) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), iter = 600000;
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFrom(code, salt, iter), new TextEncoder().encode(JSON.stringify(obj)));
+    return JSON.stringify({ v: 1, iter, salt: b64(salt), iv: b64(iv), data: b64(ct) }, null, 2) + '\n';
+  }
+  async function openSecret(code, f) {
+    const k = await keyFrom(code, unb64(f.salt), f.iter);
+    try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(f.iv) }, k, unb64(f.data)))); }
+    catch { throw new Error('Wrong code.'); }
+  }
+  const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+
+  function showLogin(error, mode) {
+    const g = guessRepo();
+    if (mode === 'setup') {
+      shell(`
+        <form class="panel login" id="ftSetup" style="max-width:460px">
+          <h2>🔧 Set up your secret code</h2>
+          <p class="hint" style="margin:0">Do this once. Paste your GitHub token, pick a code, and from then on the code is all you need to unlock the admin.</p>
+          <label class="f">GitHub token<input type="password" id="suToken" autocomplete="off" placeholder="github_pat_…" required></label>
+          <div class="f">GitHub repo
+            <div style="display:flex;gap:8px">
+              <input type="text" id="suOwner" placeholder="your-github-name" value="${esc(g.owner)}" required>
+              <input type="text" id="suRepo" placeholder="finn-tunes" value="${esc(g.repo)}" required>
+            </div></div>
+          <label class="f">Your secret code<input type="password" id="suCode" autocomplete="new-password" required minlength="4"></label>
+          <label class="f">Type the code again<input type="password" id="suCode2" autocomplete="new-password" required></label>
+          <button class="btn primary" id="suGo">Save code &amp; unlock</button>
+          <p class="msg error" id="suMsg" style="margin:0">${esc(error || '')}</p>
+          <a href="#admin" class="hint" id="suBack">← Back</a>
+          <details><summary class="hint">How do I get a GitHub token?</summary>
+            <ol class="hint">
+              <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained tokens → Generate new token</a>.</li>
+              <li>Name it "Finn Tunes admin". Set <b>Expiration</b> to as long as it allows.</li>
+              <li><b>Repository access</b> → <b>Only select repositories</b> → your finn-tunes repo.</li>
+              <li><b>Permissions → Repository permissions → Contents</b> → <b>Read and write</b>.</li>
+              <li>Generate it, copy it, paste it above.</li>
+            </ol>
+          </details>
+        </form>`);
+      document.getElementById('suBack').onclick = e => { e.preventDefault(); showLogin(); };
+      document.getElementById('ftSetup').onsubmit = async e => {
+        e.preventDefault();
+        const msg = document.getElementById('suMsg'), btn = document.getElementById('suGo');
+        const code = document.getElementById('suCode').value;
+        if (code !== document.getElementById('suCode2').value) { msg.textContent = 'The two codes don\'t match.'; return; }
+        btn.disabled = true; btn.textContent = 'Checking…';
+        A.token = document.getElementById('suToken').value.trim();
+        A.owner = document.getElementById('suOwner').value.trim();
+        A.repo = document.getElementById('suRepo').value.trim();
+        try {
+          await unlock();
+          localStorage.ftToken = A.token;
+          A.extra['data/admin-key.json'] = await lockSecret(code, { token: A.token, owner: A.owner, repo: A.repo });
+          renderBar();
+          await publish('Set admin code');
+        } catch (err) {
+          A.token = ''; A.data = null;
+          showLogin(err.message, 'setup');
+        }
+      };
+      return;
+    }
+    shell(`
+      <form class="panel login" id="ftLogin">
+        <h2>🔒 Admin</h2>
+        <label class="f">Secret code<input type="password" id="ftCode" autocomplete="current-password" required></label>
+        <button class="btn primary" id="ftUnlock">Unlock</button>
+        <p class="msg error" id="ftLoginMsg" style="margin:0">${esc(error || '')}</p>
+        <a href="#admin" class="hint" id="ftSetupLink">First time here, or want a new code? Set it up →</a>
+      </form>`);
+    document.getElementById('ftSetupLink').onclick = e => { e.preventDefault(); showLogin('', 'setup'); };
+    document.getElementById('ftLogin').onsubmit = async e => {
+      e.preventDefault();
+      const btn = document.getElementById('ftUnlock'), msg = document.getElementById('ftLoginMsg');
+      btn.disabled = true; btn.textContent = 'Unlocking…';
+      try {
+        const r = await fetch('data/admin-key.json?t=' + Date.now(), { cache: 'no-store' });
+        if (!r.ok) throw new Error('No secret code is set up on this site yet — use "Set it up" below.');
+        const secret = await openSecret(document.getElementById('ftCode').value, await r.json());
+        A.token = secret.token; A.owner = secret.owner; A.repo = secret.repo;
+        await unlock();
+        localStorage.ftToken = A.token;
+      } catch (err) {
+        A.token = '';
+        msg.textContent = /401/.test(err.message) || /didn't work/.test(err.message)
+          ? 'The code is right, but the GitHub token inside it has expired. Use "Set it up" with a new token.'
+          : err.message;
+        btn.disabled = false; btn.textContent = 'Unlock';
+      }
+    };
+  }
+
+  async function unlock() {
+    if (!A.owner || !A.repo) throw new Error('Fill in your GitHub name and repo name.');
+    const info = await gh('');
+    if (info.permissions && !info.permissions.push) throw new Error('That GitHub account can\'t edit this repo.');
+    A.branch = info.default_branch || 'main';
+    localStorage.ftRepo = JSON.stringify({ owner: A.owner, repo: A.repo });
+    const raw = await gh(`contents/data/albums.json?ref=${A.branch}`, { raw: true, allow404: true });
+    const data = raw ? JSON.parse(raw) : { artist: 'Finn Shapiro', albums: [] };
+    data.artist = 'Finn Shapiro';
+    data.albums = data.albums || [];
+    data.albums.forEach(normalize);
+    A.data = data;
+    A.published = clone(data);
+    showDashboard();
+  }
+
+  function showDashboard() {
+    shell(`
+      ${isLocal ? `<div class="panel"><h2>⬆️ Put the site on GitHub</h2>
+        <p class="hint" style="margin:0 0 14px">You're running Finn Tunes from this computer. This uploads the site's own files (pages, code, styles) to <b>${esc(A.owner)}/${esc(A.repo)}</b> so GitHub Pages can show it. Use it again any time the site code changes.</p>
+        <button class="btn primary" id="ftSiteUp">Upload site files</button> <span class="msg" id="ftSiteMsg"></span></div>` : ''}
+      <div class="panel" id="ftNew"></div>
+      <h2 class="section-h">Your albums</h2>
+      <div id="ftList"></div>
+      <h2 class="section-h">Site theme</h2>
+      <div class="panel" id="ftTheme"></div>
+      <div class="pub-bar hidden" id="ftBar"></div>`);
+    newAlbumForm(document.getElementById('ftNew'));
+    themePanel();
+    const up = document.getElementById('ftSiteUp');
+    if (up) up.onclick = async () => {
+      const msg = document.getElementById('ftSiteMsg');
+      up.disabled = true; msg.textContent = 'Reading files…';
+      try {
+        for (const f of ['index.html', 'app.js', 'admin.js', 'icons.js', 'themes.js', 'style.css', 'README.md', 'media/.gitkeep']) {
+          const r = await fetch(f + '?t=' + Date.now(), { cache: 'no-store' });
+          if (!r.ok) throw new Error('Could not read ' + f);
+          A.extra[f] = await r.text();
+        }
+        msg.textContent = '';
+        if (await publish('Upload Finn Tunes site')) msg.textContent = '✅ Site files uploaded!';
+      } catch (err) { msg.textContent = err.message; }
+      up.disabled = false;
+    };
+    renderList();
+    renderBar();
+    bindList();
+  }
+
+  function renderBar(text, progress, kind) {
+    const bar = document.getElementById('ftBar');
+    if (!bar) return;
+    const show = A.busy || dirty() || text;
+    bar.classList.toggle('hidden', !show);
+    if (!show) return;
+    if (A.busy) {
+      bar.innerHTML = `<span class="msg">${esc(text || 'Publishing…')}</span><div class="progress"><div style="width:${Math.round((progress || 0) * 100)}%"></div></div>`;
+      return;
+    }
+    const pend = dirty();
+    bar.innerHTML = `
+      <span class="msg ${kind || ''}">${esc(text || '')}${pend ? `${text ? ' — ' : ''}You have unpublished changes${A.files.size ? ` (${A.files.size} file${A.files.size > 1 ? 's' : ''} to upload)` : ''}.` : ''}</span>
+      ${pend ? '<button class="btn small" id="ftDiscard">Undo changes</button><button class="btn primary" id="ftPublish">Publish</button>' : '<button class="btn small" id="ftHideBar">OK</button>'}`;
+    const p = document.getElementById('ftPublish');
+    if (p) p.onclick = () => publish('Update albums');
+    const d = document.getElementById('ftDiscard');
+    if (d) d.onclick = () => {
+      if (!confirm('Undo every change since you last published?')) return;
+      A.data = clone(A.published); A.files.clear(); A.deletes.clear(); A.extra = {};
+      FTTheme.preview(A.data.theme || FTTheme.siteDefault); themePanel();
+      renderList(); renderBar();
+    };
+    const h = document.getElementById('ftHideBar');
+    if (h) h.onclick = () => renderBar();
+  }
+
+  /* ---------------- site theme ---------------- */
+  function themePanel() {
+    const box = document.getElementById('ftTheme');
+    const cur = A.data.theme || 'midnight-grape';
+    const group = mode => Object.entries(FTTheme.THEMES).filter(([, t]) => t.mode === mode)
+      .map(([id, t]) => `<button class="swatch ${id === cur ? 'on' : ''}" data-site-theme="${id}" type="button"
+        style="--sbg:${t.bg};--sbg2:${t.bg2};--sacc:${t.accent};--stext:${t.text};--spink:${t.pink}">
+        <span class="sw-prev"><span class="s1"></span><span class="s2">Aa</span><span class="s3"></span></span>
+        <span class="sw-name">${esc(t.name)}${id === cur ? '<small class="muted">Default</small>' : ''}</span></button>`).join('');
+    box.innerHTML = `
+      <p class="hint" style="margin:0 0 14px">This is the theme everyone sees when they first visit. Fans can still switch to any theme they like with the 🎨 button, and their pick wins on their own device. Press Publish to save.</p>
+      <div class="theme-card" style="display:flex;flex-direction:column;gap:12px">
+        <h4>🌙 Dark</h4><div class="theme-grid">${group('dark')}</div>
+        <h4>☀️ Light</h4><div class="theme-grid">${group('light')}</div>
+      </div>`;
+    box.onclick = e => {
+      const b = e.target.closest('[data-site-theme]');
+      if (!b) return;
+      A.data.theme = b.dataset.siteTheme;
+      FTTheme.preview(A.data.theme);
+      themePanel();
+      renderBar();
+    };
+  }
+
+  /* ---------------- new album ---------------- */
+  function newAlbumForm(box) {
+    const F = { cover: null, songs: [], rows: [], discs: ['Disc 1'] };
+    box.innerHTML = `
+      <h2>New album</h2>
+      <form id="naForm">
+        <div class="form-grid">
+          <label class="cover-drop" id="naCover"><input type="file" accept="image/*" hidden><span>🖼️ Album cover<br><small>Click or drop an image</small></span></label>
+          <div class="fields">
+            <label class="f">Album name<input type="text" id="naTitle" placeholder="My new album" required></label>
+            <div class="artist-fixed">Artist: <b>Finn Shapiro</b></div>
+            <div class="release-box">
+              <span class="lbl">Release</span>
+              <label class="check"><input type="radio" name="naWhen" value="now" checked> Right away</label>
+              <label class="check"><input type="radio" name="naWhen" value="later"> Schedule for</label>
+              <input type="datetime-local" id="naDate" disabled>
+              <label class="check"><input type="radio" name="naWhen" value="past"> Already came out on</label>
+              <input type="date" id="naPast" disabled>
+            </div>
+            <label class="check"><input type="checkbox" id="naTeaser" checked> Show a "Coming soon" countdown before it drops</label>
+            <label class="check"><input type="checkbox" id="naDl"> Let fans download the songs</label>
+          </div>
+        </div>
+        <div class="two-col">
+          <label class="f">Tracklist <span class="hint">One song per line. For a 2-disc album, start each disc with a line like <code># Disc 2</code> — whatever you write after <code>#</code> becomes that disc's name.</span>
+            <textarea id="naList" rows="9" placeholder="# Side A&#10;Opening Song&#10;Second Song&#10;# Side B&#10;Third Song"></textarea></label>
+          <div class="f">Songs <span class="hint">Pick all the audio files at once (mp3, m4a, wav…). They're matched to the tracklist by name, then by order.</span>
+            <label class="drop" id="naSongs"><input type="file" accept="audio/*" multiple hidden><span>🎵 Click or drop audio files</span></label></div>
+        </div>
+        <div id="naMatch"></div>
+        <div class="form-foot"><span class="msg" id="naMsg"></span><button class="btn primary" id="naGo">Upload album</button></div>
+      </form>`;
+
+    const coverEl = box.querySelector('#naCover'), songsEl = box.querySelector('#naSongs');
+    const setCover = f => {
+      if (!f || !f.type.startsWith('image') || tooBig(f)) return;
+      F.cover = f;
+      coverEl.querySelector('span').innerHTML = '';
+      let img = coverEl.querySelector('img');
+      if (!img) { img = document.createElement('img'); coverEl.appendChild(img); }
+      img.src = URL.createObjectURL(f);
+    };
+    const addSongs = async list => {
+      const files = [...list].filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i.test(f.name)).filter(f => !tooBig(f));
+      files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      for (const f of files) F.songs.push({ file: f, duration: await getDuration(f) });
+      rebuild();
+    };
+    coverEl.querySelector('input').onchange = e => setCover(e.target.files[0]);
+    songsEl.querySelector('input').onchange = e => { addSongs(e.target.files); e.target.value = ''; };
+    for (const [el, fn] of [[coverEl, fs => setCover(fs[0])], [songsEl, addSongs]]) {
+      el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('over'); });
+      el.addEventListener('dragleave', () => el.classList.remove('over'));
+      el.addEventListener('drop', e => { e.preventDefault(); el.classList.remove('over'); fn(e.dataTransfer.files); });
+    }
+    box.querySelectorAll('[name=naWhen]').forEach(r => r.onchange = () => {
+      const when = box.querySelector('[name=naWhen]:checked').value, later = when === 'later';
+      const d = box.querySelector('#naDate');
+      const past = box.querySelector('#naPast');
+      past.disabled = when !== 'past';
+      past.max = toLocalInput(new Date().toISOString()).slice(0, 10);
+      d.disabled = !later;
+      if (later && !d.value) d.value = toLocalInput(new Date(Date.now() + 864e5).toISOString()).slice(0, 11) + '00:00';
+    });
+    const listEl = box.querySelector('#naList');
+    listEl.addEventListener('input', () => rebuild());
+
+    function parseList() {
+      const discs = [], entries = [];
+      listEl.value.split('\n').forEach(raw => {
+        const line = raw.trim();
+        if (!line) return;
+        if (line.startsWith('#')) { discs.push(line.replace(/^#+\s*/, '') || `Disc ${discs.length + 1}`); return; }
+        if (!discs.length) discs.push('Disc 1');
+        entries.push({ title: line.replace(/^\s*\d+\s*[.)\-:]\s*/, '').trim(), disc: discs.length - 1 });
+      });
+      if (!discs.length) discs.push('Disc 1');
+      return { discs, entries };
+    }
+
+    function rebuild() {
+      const { discs, entries } = parseList();
+      F.discs = discs;
+      const used = new Set();
+      F.rows = entries.map(e => {
+        const n = norm(e.title);
+        const idx = n ? F.songs.findIndex((s, i) => !used.has(i) && norm(s.file.name).includes(n)) : -1;
+        if (idx >= 0) used.add(idx);
+        return { ...e, file: idx };
+      });
+      F.rows.forEach(r => {
+        if (r.file >= 0) return;
+        const i = F.songs.findIndex((s, k) => !used.has(k));
+        if (i >= 0) { r.file = i; used.add(i); }
+      });
+      F.songs.forEach((s, i) => { if (!used.has(i)) F.rows.push({ title: prettyName(s.file.name), file: i, disc: discs.length - 1 }); });
+      renderMatch();
+    }
+
+    function renderMatch() {
+      const m = box.querySelector('#naMatch');
+      if (!F.rows.length) { m.innerHTML = ''; return; }
+      const opts = sel => `<option value="-1">— no file —</option>` + F.songs.map((s, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(s.file.name)}</option>`).join('');
+      let html = '<div class="match"><div class="match-row hd"><span>#</span><span>Song title</span><span>Audio file</span><span>Time</span><span></span></div>';
+      const multi = F.discs.length > 1;
+      F.discs.forEach((label, d) => {
+        if (multi) html += `<div class="disc-hd">${ICONS.disc}<input type="text" data-disclabel="${d}" value="${esc(label)}" title="Disc name"></div>`;
+        let n = 0;
+        F.rows.forEach((r, i) => {
+          if (r.disc !== d) return;
+          n++;
+          const s = F.songs[r.file];
+          html += `<div class="match-row ${r.file < 0 ? 'missing' : ''}" data-row="${i}">
+            <span class="n">${n}</span>
+            <input type="text" data-title value="${esc(r.title)}">
+            <select data-file>${opts(r.file)}</select>
+            <span class="dur muted">${s ? fmt(s.duration) : '—'}</span>
+            <span class="row-btns"><button type="button" data-mv="-1" title="Move up">↑</button><button type="button" data-mv="1" title="Move down">↓</button><button type="button" class="x" data-rm title="Remove">✕</button></span>
+          </div>`;
+        });
+      });
+      m.innerHTML = html + '</div>';
+    }
+
+    const m = box.querySelector('#naMatch');
+    m.addEventListener('input', e => {
+      const row = e.target.closest('[data-row]');
+      if (row && e.target.matches('[data-title]')) F.rows[+row.dataset.row].title = e.target.value;
+      if (e.target.matches('[data-disclabel]')) F.discs[+e.target.dataset.disclabel] = e.target.value;
+    });
+    m.addEventListener('change', e => {
+      const row = e.target.closest('[data-row]');
+      if (row && e.target.matches('[data-file]')) { F.rows[+row.dataset.row].file = +e.target.value; renderMatch(); }
+    });
+    m.addEventListener('click', e => {
+      const row = e.target.closest('[data-row]');
+      if (!row) return;
+      const i = +row.dataset.row;
+      if (e.target.closest('[data-rm]')) { F.rows.splice(i, 1); renderMatch(); return; }
+      const mv = e.target.closest('[data-mv]');
+      if (mv) {
+        const dir = +mv.dataset.mv;
+        let j = i + dir;
+        while (j >= 0 && j < F.rows.length && F.rows[j].disc !== F.rows[i].disc) j += dir;
+        if (j < 0 || j >= F.rows.length) return;
+        [F.rows[i], F.rows[j]] = [F.rows[j], F.rows[i]];
+        renderMatch();
+      }
+    });
+
+    box.querySelector('#naForm').onsubmit = async e => {
+      e.preventDefault();
+      const msg = box.querySelector('#naMsg');
+      const say = (t, k) => { msg.textContent = t; msg.className = 'msg ' + (k || ''); };
+      const title = box.querySelector('#naTitle').value.trim();
+      const rows = F.rows.filter(r => r.file >= 0);
+      if (!title) return say('Give the album a name.', 'error');
+      if (!rows.length) return say('Add at least one song.', 'error');
+      const files = rows.map(r => r.file);
+      if (new Set(files).size !== files.length) return say('The same audio file is used for two songs — fix the "Audio file" column.', 'error');
+      if (A.busy) return say('Wait for the current upload to finish.', 'error');
+      const when = box.querySelector('[name=naWhen]:checked').value, later = when === 'later';
+      const pastVal = box.querySelector('#naPast').value;
+      if (when === 'past' && !pastVal) return say('Pick the date the album came out.', 'error');
+      if (when === 'past' && new Date(pastVal + 'T12:00') > new Date()) return say('That date is in the future — use "Schedule for" instead.', 'error');
+      const id = rid();
+      const discs = F.discs.map((label, d) => ({ id: rid(), label: label.trim() || `Disc ${d + 1}`, d }))
+        .filter(x => rows.some(r => r.disc === x.d));
+      const album = {
+        id, title,
+        cover: F.cover ? stage(F.cover, id) : null,
+        releaseAt: later ? fromLocalInput(box.querySelector('#naDate').value)
+          : when === 'past' ? new Date(pastVal + 'T12:00').toISOString() : new Date().toISOString(),
+        teaser: box.querySelector('#naTeaser').checked,
+        allowDownload: box.querySelector('#naDl').checked,
+        createdAt: new Date().toISOString(),
+        discs: discs.map(({ id: did, label }) => ({ id: did, label })),
+        tracks: rows.map(r => {
+          const s = F.songs[r.file];
+          return {
+            id: rid(), title: r.title.trim() || prettyName(s.file.name), audio: stage(s.file, id),
+            duration: s.duration, video: null, videoOffset: 0, disc: (discs.find(x => x.d === r.disc) || discs[0]).id,
+          };
+        }),
+      };
+      normalize(album);
+      A.data.albums.unshift(album);
+      renderList();
+      say('Uploading — keep this tab open…');
+      box.querySelector('#naGo').disabled = true;
+      const ok = await publish(`Add album: ${title}`);
+      box.querySelector('#naGo').disabled = false;
+      if (ok) {
+        newAlbumForm(box);
+        const m2 = box.querySelector('#naMsg');
+        m2.textContent = later ? `"${title}" is scheduled! 🎉` : `"${title}" is up! 🎉 It shows on the site in about a minute.`;
+        if (when === 'past') m2.textContent = `"${title}" is up, dated ${new Date(pastVal + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}! 🎉`;
+        m2.className = 'msg good';
+      } else say('Upload didn\'t finish — see the message at the bottom and press Publish to try again.', 'error');
+    };
+  }
+
+  /* ---------------- album list / editing ---------------- */
+  const findA = id => A.data.albums.find(a => a.id === id);
+
+  function renderList() {
+    const list = document.getElementById('ftList');
+    if (!list) return;
+    const albums = [...A.data.albums].sort((a, b) => b.releaseAt.localeCompare(a.releaseAt));
+    list.innerHTML = albums.map(albumHTML).join('') || '<p class="muted">No albums yet — make your first one above.</p>';
+    renderBar();
+  }
+
+  function statusPill(a) {
+    return isOut(a)
+      ? '<span class="pill live">● Live</span>'
+      : `<span class="pill sched">⏰ Drops ${esc(new Date(a.releaseAt).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }))}</span>`;
+  }
+
+  function albumHTML(a) {
+    const open = A.openAlbums.has(a.id);
+    const head = `
+      <div class="aa-head">
+        ${art(src(a.cover))}
+        <div><h3>${esc(a.title)}</h3><div class="muted" style="font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${statusPill(a)} ${a.tracks.length} songs${a.discs.length > 1 ? ` · ${a.discs.length} discs` : ''}${a.tracks.some(t => t.video) ? ' · 🎬 videos' : ''}</div></div>
+        <span class="spacer"></span>
+        <a class="btn small" href="#/album/${a.id}">Preview</a>
+        <button class="btn small" data-act="toggle">${open ? 'Close' : 'Edit'}</button>
+      </div>`;
+    if (!open) return `<div class="panel" data-aid="${a.id}">${head}</div>`;
+    const multi = a.discs.length > 1;
+    let rows = '';
+    a.discs.forEach(d => {
+      const ts = a.tracks.filter(t => t.disc === d.id);
+      if (multi) rows += `<div class="disc-hd">${ICONS.disc} ${esc(d.label)}</div>`;
+      ts.forEach((t, n) => {
+        rows += `<div class="tr-admin" data-tid="${t.id}">
+          <span class="n">${n + 1}</span>
+          <input type="text" data-tf="title" value="${esc(t.title)}" title="Song title">
+          <select data-tf="disc" title="Which disc">${a.discs.map(x => `<option value="${x.id}" ${x.id === t.disc ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>
+          <span class="dur">${fmt(t.duration)}</span>
+          <span class="vid-cell">${t.video
+            ? `<span class="vid-tag">${ICONS.video} Video</span><span class="hint">${t.videoOffset ? (t.videoOffset > 0 ? '+' : '') + t.videoOffset + 's' : 'synced at 0s'}</span><button class="btn small" data-act="sync">Sync</button><button class="btn small danger" data-act="delVideo" title="Remove video">✕</button>`
+            : `<span class="btn small file-btn">${ICONS.video} Add music video<input type="file" accept="video/*" data-file="video"></span>`}</span>
+          <span class="row-btns">
+            <button data-act="up" title="Move up">↑</button><button data-act="down" title="Move down">↓</button>
+            <span class="file-btn" title="Replace audio file" style="position:relative;width:28px;height:28px;display:grid;place-items:center;cursor:pointer">⟳<input type="file" accept="audio/*" data-file="audio"></span>
+            <button class="x" data-act="delTrack" title="Delete song">✕</button>
+          </span>
+        </div>`;
+      });
+    });
+    return `<div class="panel" data-aid="${a.id}">${head}
+      <div class="aa-body">
+        <div class="aa-details">
+          <label class="f">Album name<input type="text" data-f="title" value="${esc(a.title)}"></label>
+          <label class="f">Release date &amp; time <span class="hint">A past date shows as when it came out; a future date schedules it.</span><input type="datetime-local" data-f="releaseAt" value="${toLocalInput(a.releaseAt)}"></label>
+          <div class="wide">
+            ${isOut(a) ? '' : '<button class="btn small" data-act="releaseNow">🚀 Release now</button>'}
+            <label class="check"><input type="checkbox" data-f="teaser" ${a.teaser ? 'checked' : ''}> "Coming soon" countdown before release</label>
+            <label class="check"><input type="checkbox" data-f="allowDownload" ${a.allowDownload ? 'checked' : ''}> Allow downloads</label>
+            <span class="btn small file-btn">🖼️ Change cover<input type="file" accept="image/*" data-file="cover"></span>
+          </div>
+        </div>
+        <div>
+          <div class="sub-h">${ICONS.disc} Discs <button class="btn small" data-act="addDisc">+ Add disc</button></div>
+          <div class="discs-edit">${a.discs.map(d => `<div class="disc-edit"><input type="text" data-disc="${d.id}" value="${esc(d.label)}" placeholder="Disc name">${multi ? `<button class="btn small danger" data-act="delDisc" data-did="${d.id}">Remove</button>` : ''}</div>`).join('')}</div>
+          <p class="hint">Name discs anything you like ("Side A", "Deluxe", "Live"). Disc names only show on the album page once the album has 2 or more discs. Move songs between discs with the dropdown next to each song.</p>
+        </div>
+        <div>
+          <div class="sub-h">Songs</div>
+          <div class="match">${rows || '<p class="muted" style="padding:12px;margin:0">No songs yet.</p>'}</div>
+          <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <span class="btn small file-btn">🎵 Add songs<input type="file" accept="audio/*" multiple data-file="songs"></span>
+            <span class="hint">New songs go on the last disc.</span>
+          </div>
+        </div>
+        <div><button class="btn small danger" data-act="delAlbum">Delete album</button></div>
+      </div>
+    </div>`;
+  }
+
+  function bindList() {
+    const list = document.getElementById('ftList');
+    const ctx = e => {
+      const p = e.target.closest('[data-aid]');
+      const a = p && findA(p.dataset.aid);
+      const tr = e.target.closest('[data-tid]');
+      const t = a && tr ? a.tracks.find(x => x.id === tr.dataset.tid) : null;
+      return { a, t };
+    };
+
+    list.addEventListener('click', e => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const { a, t } = ctx(e);
+      if (!a) return;
+      const act = b.dataset.act;
+      if (act === 'toggle') { A.openAlbums.has(a.id) ? A.openAlbums.delete(a.id) : A.openAlbums.add(a.id); }
+      else if (act === 'releaseNow') { a.releaseAt = new Date().toISOString(); }
+      else if (act === 'addDisc') { a.discs.push({ id: rid(), label: `Disc ${a.discs.length + 1}` }); }
+      else if (act === 'delDisc') {
+        const did = b.dataset.did;
+        const left = a.discs.filter(d => d.id !== did);
+        a.tracks.forEach(x => { if (x.disc === did) x.disc = left[0].id; });
+        a.discs = left;
+        normalize(a);
+      }
+      else if (act === 'up' || act === 'down') {
+        const same = a.tracks.filter(x => x.disc === t.disc);
+        const k = same.indexOf(t), j = k + (act === 'up' ? -1 : 1);
+        if (j < 0 || j >= same.length) return;
+        const ia = a.tracks.indexOf(t), ib = a.tracks.indexOf(same[j]);
+        [a.tracks[ia], a.tracks[ib]] = [a.tracks[ib], a.tracks[ia]];
+      }
+      else if (act === 'delTrack') {
+        if (!confirm(`Delete "${t.title}" from the album?`)) return;
+        unstage(t.audio); unstage(t.video);
+        a.tracks = a.tracks.filter(x => x !== t);
+      }
+      else if (act === 'delVideo') {
+        if (!confirm(`Remove the music video from "${t.title}"?`)) return;
+        unstage(t.video); t.video = null; t.videoOffset = 0;
+      }
+      else if (act === 'sync') { openSync(a, t); return; }
+      else if (act === 'delAlbum') {
+        if (!confirm(`Delete the album "${a.title}" and all its songs? This happens when you press Publish.`)) return;
+        unstage(a.cover);
+        a.tracks.forEach(x => { unstage(x.audio); unstage(x.video); });
+        A.data.albums = A.data.albums.filter(x => x !== a);
+      }
+      renderList();
+    });
+
+    list.addEventListener('input', e => {
+      const { a, t } = ctx(e);
+      if (!a) return;
+      const el = e.target;
+      if (el.dataset.f === 'title') { a.title = el.value; el.closest('[data-aid]').querySelector('h3').textContent = el.value; }
+      else if (el.dataset.f === 'releaseAt' && el.value) a.releaseAt = fromLocalInput(el.value);
+      else if (el.dataset.disc) { const d = a.discs.find(x => x.id === el.dataset.disc); if (d) d.label = el.value; }
+      else if (t && el.dataset.tf === 'title') t.title = el.value;
+      renderBar();
+    });
+
+    list.addEventListener('change', async e => {
+      const { a, t } = ctx(e);
+      if (!a) return;
+      const el = e.target;
+      if (el.dataset.f === 'teaser' || el.dataset.f === 'allowDownload') a[el.dataset.f] = el.checked;
+      else if (el.dataset.f === 'releaseAt' || el.dataset.disc || (el.dataset.f === 'title')) { /* handled on input */ }
+      else if (t && el.dataset.tf === 'disc') { t.disc = el.value; a.tracks = a.tracks.filter(x => x !== t).concat(t); normalize(a); }
+      else if (el.dataset.file) {
+        const files = [...el.files].filter(f => !tooBig(f));
+        if (!files.length) return;
+        const kind = el.dataset.file;
+        if (kind === 'cover') { unstage(a.cover); a.cover = stage(files[0], a.id); }
+        else if (kind === 'audio') { unstage(t.audio); t.audio = stage(files[0], a.id); t.duration = await getDuration(files[0]); }
+        else if (kind === 'video') { t.video = stage(files[0], a.id); t.videoOffset = 0; renderList(); openSync(a, t); return; }
+        else if (kind === 'songs') {
+          files.sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true }));
+          const disc = a.discs[a.discs.length - 1].id;
+          for (const f of files) a.tracks.push({ id: rid(), title: prettyName(f.name), audio: stage(f, a.id), duration: await getDuration(f), video: null, videoOffset: 0, disc });
+          normalize(a);
+        }
+      } else return;
+      renderList();
+    });
+  }
+
+  /* ---------------- music video sync tool ---------------- */
+  function openSync(a, t) {
+    const modal = document.getElementById('syncModal');
+    let offset = t.videoOffset || 0, linked = true, raf = 0;
+    modal.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-head"><h3>Sync video — ${esc(t.title)}</h3><button class="icon-btn" data-close>${ICONS.close}</button></div>
+        <video id="svVideo" playsinline muted preload="auto"></video>
+        <div class="sync-bar"><button class="btn primary" id="svPlay">${ICONS.play} Play</button><input type="range" class="bar" id="svSeek" min="0" max="1000" value="0"><span id="svTime">0:00</span></div>
+        <div class="offset-row">
+          <span class="lbl">Video offset</span>
+          <button class="btn small" data-nudge="-1">−1s</button><button class="btn small" data-nudge="-0.1">−0.1</button><button class="btn small" data-nudge="-0.01">−0.01</button>
+          <input type="number" id="svOffset" step="0.01" value="${offset}">
+          <button class="btn small" data-nudge="0.01">+0.01</button><button class="btn small" data-nudge="0.1">+0.1</button><button class="btn small" data-nudge="1">+1s</button>
+        </div>
+        <p class="hint" style="margin:0">The song's audio always plays; the video follows it. <b>Offset</b> = how many seconds into the video the song starts. If the video has a 5-second intro before the music, use <b>5</b>. If the song starts before the video, use a negative number.</p>
+        <label class="check"><input type="checkbox" id="svBoth"> Also play the video's own sound (when it's synced right you won't hear an echo)</label>
+        <div class="sync-tools">
+          <button class="btn" id="svAuto">✨ Auto-sync</button><span class="hint" id="svAutoMsg">Listens to both and lines them up for you (works best when the video has the song in it).</span>
+        </div>
+        <div class="sync-tools">
+          <label class="check"><input type="checkbox" id="svUnlink"> Unlock video</label>
+          <button class="btn small" id="svLock" disabled>📍 Lock sync here</button>
+          <span class="hint">Manual way: unlock, pause, drag the video to the frame that matches what you hear in the song, then press "Lock sync here".</span>
+        </div>
+        <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="svSave">Save sync</button></div>
+      </div>`;
+    modal.classList.remove('hidden');
+    const v = modal.querySelector('#svVideo');
+    const au = new Audio(src(t.audio));
+    v.src = src(t.video);
+    const seekEl = modal.querySelector('#svSeek'), offEl = modal.querySelector('#svOffset');
+    const paint = () => seekEl.style.setProperty('--p', seekEl.value / 10 + '%');
+    const setOffset = o => { offset = Math.round(o * 100) / 100; offEl.value = offset; follow(true); };
+
+    function follow(force) {
+      if (!linked) return;
+      const target = au.currentTime + offset;
+      if (target < 0 || (v.duration && target > v.duration)) { if (!v.paused) v.pause(); return; }
+      if (force || Math.abs(v.currentTime - target) > 0.12) v.currentTime = target;
+      if (!au.paused && v.paused) v.play().catch(() => {});
+      if (au.paused && !v.paused) v.pause();
+    }
+    function loop() {
+      if (au.duration) { seekEl.value = au.currentTime / au.duration * 1000; paint(); }
+      modal.querySelector('#svTime').textContent = `${fmt(au.currentTime)} / ${fmt(au.duration)}`;
+      follow(false);
+      raf = requestAnimationFrame(loop);
+    }
+    loop();
+    const playBtn = modal.querySelector('#svPlay');
+    const setBtn = () => { playBtn.innerHTML = au.paused ? `${ICONS.play} Play` : `${ICONS.pause} Pause`; };
+    au.onplay = au.onpause = setBtn;
+    playBtn.onclick = () => (au.paused ? au.play() : au.pause());
+    seekEl.oninput = () => { if (au.duration) au.currentTime = seekEl.value / 1000 * au.duration; follow(true); };
+    offEl.oninput = () => setOffset(parseFloat(offEl.value) || 0);
+    modal.querySelectorAll('[data-nudge]').forEach(b => b.onclick = () => setOffset(offset + parseFloat(b.dataset.nudge)));
+    modal.querySelector('#svBoth').onchange = e => { v.muted = !e.target.checked; };
+    modal.querySelector('#svUnlink').onchange = e => {
+      linked = !e.target.checked;
+      v.controls = !linked;
+      modal.querySelector('#svLock').disabled = linked;
+      if (!linked) v.pause(); else follow(true);
+    };
+    modal.querySelector('#svLock').onclick = () => {
+      offset = Math.round((v.currentTime - au.currentTime) * 100) / 100;
+      offEl.value = offset;
+      modal.querySelector('#svUnlink').checked = false;
+      linked = true; v.controls = false; modal.querySelector('#svLock').disabled = true;
+      follow(true);
+    };
+    modal.querySelector('#svAuto').onclick = async () => {
+      const msg = modal.querySelector('#svAutoMsg'), btn = modal.querySelector('#svAuto');
+      btn.disabled = true; msg.textContent = 'Listening… (this can take a few seconds)';
+      try {
+        const o = await autoOffset(src(t.audio), src(t.video));
+        setOffset(o);
+        msg.textContent = `Found it: offset ${o > 0 ? '+' : ''}${o.toFixed(2)}s. Press Play to check.`;
+      } catch (err) {
+        msg.textContent = 'Couldn\'t auto-sync this one (' + err.message + '). Use the manual tools below.';
+      }
+      btn.disabled = false;
+    };
+    const close = () => { cancelAnimationFrame(raf); au.pause(); au.src = ''; v.pause(); v.removeAttribute('src'); v.load(); modal.classList.add('hidden'); modal.innerHTML = ''; };
+    modal.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    modal.querySelector('#svSave').onclick = () => { t.videoOffset = offset; close(); renderList(); };
+  }
+
+  // Line the song up with the video's soundtrack by comparing where the beats/hits happen.
+  async function autoOffset(audioUrl, videoUrl) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const env = async url => {
+      const buf = await (await fetch(url)).arrayBuffer();
+      const ab = await ctx.decodeAudioData(buf);
+      const hop = Math.round(ab.sampleRate / 100); // 10 ms steps
+      const n = Math.floor(ab.length / hop);
+      const chans = [...Array(ab.numberOfChannels)].map((_, c) => ab.getChannelData(c));
+      const e = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        let s = 0;
+        for (let j = i * hop, end = j + hop; j < end; j++) { let x = 0; for (const ch of chans) x += ch[j]; s += x * x; }
+        e[i] = Math.sqrt(s / hop);
+      }
+      const o = new Float32Array(n);
+      for (let i = 1; i < n; i++) o[i] = Math.max(0, e[i] - e[i - 1]);
+      let mean = 0; for (const x of o) mean += x; mean /= n || 1;
+      let sd = 0; for (const x of o) sd += (x - mean) ** 2; sd = Math.sqrt(sd / (n || 1)) || 1;
+      for (let i = 0; i < n; i++) o[i] = (o[i] - mean) / sd;
+      return o;
+    };
+    let a, v;
+    try { a = await env(audioUrl); } catch { throw new Error('couldn\'t read the song'); }
+    try { v = await env(videoUrl); } catch { throw new Error('couldn\'t read the video\'s sound'); }
+    ctx.close();
+    const A0 = a.subarray(0, Math.min(a.length, 9000)); // first 90 s of the song
+    const minOverlap = Math.min(1000, Math.floor(Math.min(A0.length, v.length) * 0.6));
+    let best = -Infinity, bestLag = 0;
+    for (let lag = -3000; lag <= Math.min(12000, v.length); lag += 1) { // −30 s … +120 s
+      let s = 0, c = 0;
+      const i0 = Math.max(0, -lag), i1 = Math.min(A0.length, v.length - lag);
+      if (i1 - i0 < minOverlap) continue;
+      for (let i = i0; i < i1; i++) s += A0[i] * v[i + lag];
+      c = i1 - i0;
+      const score = s / c;
+      if (score > best) { best = score; bestLag = lag; }
+    }
+    if (best < 0.05) throw new Error('the video doesn\'t seem to contain the song');
+    return bestLag / 100;
+  }
+
+  /* ---------------- entry ---------------- */
+  window.FTAdmin = {
+    // Lets "Preview" on the site show your latest (even unpublished) changes on this device.
+    draft() {
+      if (!A.data) return null;
+      return A.data.albums.map(a => ({ ...a, cover: src(a.cover), tracks: a.tracks.map(t => ({ ...t, audio: src(t.audio), video: src(t.video) })) }));
+    },
+    open() {
+      if (A.data) { if (!document.getElementById('ftList')) showDashboard(); return; }
+      if (A.started) return;
+      A.started = true;
+      if (A.token && A.owner) {
+        shell('<p class="muted" style="text-align:center;margin-top:20vh">Unlocking…</p>');
+        unlock().catch(err => showLogin(err.message)).finally(() => { A.started = false; });
+      } else { A.started = false; showLogin(); }
+    },
+  };
+})();

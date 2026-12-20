@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Finn Tunes</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎵</text></svg>">
+  <meta name="theme-color" content="#08080b">
+  <script src="themes.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="site">
+  <div class="app">
+    <aside class="sidebar">
+      <a href="#/" class="logo"><span class="logo-mark">♪</span> Finn Tunes</a>
+      <nav class="nav"><a href="#/" id="navHome" data-icon="home">Home</a></nav>
+      <div class="side-grow">
+        <h4 class="side-h">Albums</h4>
+        <div id="sideAlbums"></div>
+      </div>
+      <button class="theme-btn" id="themeBtn" title="Change theme"><span class="theme-dot"></span><span>Theme: <b id="themeName"></b></span></button>
+    </aside>
+
+    <main class="main" id="main"></main>
+    <button class="theme-fab" id="themeFab" title="Change theme">🎨</button>
+
+    <aside class="now-panel hidden" id="nowPanel">
+      <div class="now-head">
+        <a id="nowAlbumLink" href="#/">Now playing</a>
+        <button class="icon-btn" id="closePanel" title="Hide panel" data-icon="close"></button>
+      </div>
+      <div class="mode-switch hidden" id="modeSwitch">
+        <button data-mode="song" data-icon-text="note|Song"></button>
+        <button data-mode="video" data-icon-text="video|Video"></button>
+      </div>
+      <div class="now-media">
+        <div id="nowCover"></div>
+        <div class="video-wrap hidden" id="videoWrap">
+          <video id="nowVideo" playsinline muted preload="auto"></video>
+          <button class="fs" id="fsBtn" title="Full screen" data-icon="expand"></button>
+        </div>
+      </div>
+      <div>
+        <div class="now-title" id="nowTitle"></div>
+        <div class="now-artist">Finn Shapiro</div>
+      </div>
+      <div class="up-next" id="upNextBox"><h4>Next up</h4><div id="upNext"></div></div>
+    </aside>
+  </div>
+
+  <footer class="player">
+    <div class="p-left">
+      <div id="pCover"></div>
+      <div class="meta"><b id="pTitle">Nothing playing</b><small>Finn Shapiro</small></div>
+    </div>
+    <div class="p-center">
+      <div class="controls">
+        <button id="shuffleBtn" title="Shuffle" data-icon="shuffle"></button>
+        <button id="prevBtn" title="Previous" data-icon="prev"></button>
+        <button id="playBtn" class="play" title="Play" data-icon="play"></button>
+        <button id="nextBtn" title="Next" data-icon="next"></button>
+        <button id="repeatBtn" title="Repeat" data-icon="repeat"></button>
+      </div>
+      <div class="seek-row">
+        <span id="curTime">0:00</span>
+        <input type="range" class="bar" id="seek" min="0" max="1000" value="0">
+        <span id="durTime">0:00</span>
+      </div>
+    </div>
+    <div class="p-right">
+      <button class="video-pill hidden" id="pVideo" title="Switch to music video" data-icon-text="video|Video"></button>
+      <button id="panelBtn" title="Now playing view" data-icon="panel"></button>
+      <button id="muteBtn" title="Mute" data-icon="vol"></button>
+      <input type="range" class="bar" id="vol" min="0" max="100" value="80">
+    </div>
+  </footer>
+
+  <script src="icons.js"></script>
+  <div id="adminRoot" class="hidden"></div>
+  <div class="modal hidden" id="themeModal"></div>
+  <script src="app.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
