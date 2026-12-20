@@ -111,7 +111,7 @@ function showHome() {
         <span class="eyebrow">${latest ? 'Latest release' : 'Artist'}</span>
         <h1>${latest ? esc(latest.title) : 'Finn Shapiro'}</h1>
         <p class="muted">${latest ? `Finn Shapiro · ${year(latest.releaseAt)} · ${latest.trackCount} songs` : `${state.released.length} albums · ${songs} songs`}</p>
-        ${latest ? `<div style="display:flex;gap:12px;align-items:center"><button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a></div>` : ''}
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${latest ? `<button class="big-play" data-play="${latest.id}" title="Play">${ICONS.play}</button><a class="chip" href="#/album/${latest.id}">Open album</a>` : ''}${canInstall() ? '<button class="chip" data-getapp>📲 Get the app</button>' : ''}</div>
       </div>
     </section>
     ${state.upcoming.length ? `<section class="shelf"><h2>Coming soon</h2><div class="grid">${state.upcoming.map(albumCard).join('')}</div></section>` : ''}
@@ -561,3 +561,43 @@ themeLabel();
 
 /* ---------------- start ---------------- */
 loadAlbums().catch(() => { state.all = []; state.released = []; state.upcoming = []; }).then(() => route());
+
+/* ---------------- install as an app ---------------- */
+var installEvt = null;
+function isStandalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function canInstall() { return !isStandalone() && (!!installEvt || isIOS()); }
+function refreshAppBtn() {
+  $('#appBtn').classList.toggle('hidden', !canInstall());
+  if (!state.viewAlbum && document.querySelector('.hero') && !location.hash.startsWith('#admin')) {
+    const has = !!document.querySelector('[data-getapp]');
+    if (has !== canInstall()) showHome();
+  }
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; refreshAppBtn(); });
+window.addEventListener('appinstalled', () => { installEvt = null; refreshAppBtn(); });
+async function getApp() {
+  if (installEvt) {
+    installEvt.prompt();
+    await installEvt.userChoice.catch(() => {});
+    installEvt = null; refreshAppBtn();
+    return;
+  }
+  const modal = $('#themeModal');
+  modal.innerHTML = `<div class="modal-card">
+      <div class="modal-head"><h3>📲 Get the Finn Tunes app</h3><button class="icon-btn" data-close>${ICONS.close}</button></div>
+      <ol class="app-steps">
+        <li>Tap the <b>Share</b> button <span class="muted">(the square with an arrow ↑)</span> at the bottom of Safari.</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+        <li>Tap <b>Add</b>. Finn Tunes is now on your home screen! 🎉</li>
+      </ol>
+    </div>`;
+  modal.classList.remove('hidden');
+  modal.onclick = e => { if (e.target === modal || e.target.closest('[data-close]')) modal.classList.add('hidden'); };
+}
+$('#appBtn').onclick = getApp;
+document.addEventListener('click', e => { if (e.target.closest('[data-getapp]')) getApp(); });
+refreshAppBtn();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

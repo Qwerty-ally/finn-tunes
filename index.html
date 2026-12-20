@@ -6,8 +6,14 @@
   <title>Finn Tunes</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎵</text></svg>">
   <meta name="theme-color" content="#08080b">
-  <script src="themes.js?v=mxvz4jnz"></script>
-  <link rel="stylesheet" href="style.css?v=mxvz4jnz">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Finn Tunes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <script src="themes.js?v=mxw9v7u2"></script>
+  <link rel="stylesheet" href="style.css?v=mxw9v7u2">
 </head>
 <body class="site">
   <div class="app">
@@ -18,6 +24,7 @@
         <h4 class="side-h">Albums</h4>
         <div id="sideAlbums"></div>
       </div>
+      <button class="theme-btn app-btn hidden" id="appBtn" title="Put Finn Tunes on your home screen">📲 <span>Get the app</span></button>
       <button class="theme-btn" id="themeBtn" title="Change theme"><span class="theme-dot"></span><span>Theme: <b id="themeName"></b></span></button>
     </aside>
 
@@ -75,10 +82,10 @@
     </div>
   </footer>
 
-  <script src="icons.js?v=mxvz4jnz"></script>
+  <script src="icons.js?v=mxw9v7u2"></script>
   <div id="adminRoot" class="hidden"></div>
   <div class="modal hidden" id="themeModal"></div>
-  <script src="app.js?v=mxvz4jnz"></script>
-  <script src="admin.js?v=mxvz4jnz"></script>
+  <script src="app.js?v=mxw9v7u2"></script>
+  <script src="admin.js?v=mxw9v7u2"></script>
 </body>
 </html>

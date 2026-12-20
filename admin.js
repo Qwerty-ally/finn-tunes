@@ -101,7 +101,7 @@
       const base = ref.object.sha;
       const baseCommit = await gh(`git/commits/${base}`);
       const tree = [];
-      const files = [...A.files.entries()].filter(([p]) => JSON.stringify(A.data).includes(p));
+      const files = [...A.files.entries()].filter(([p]) => JSON.stringify(A.data).includes(p)).concat(Object.entries(A.extraFiles || {}));
       const total = files.reduce((n, [, f]) => n + f.size, 0) || 1;
       let done = 0;
       for (const [path, file] of files) {
@@ -120,7 +120,7 @@
       if (A.data.theme) FTTheme.setSiteDefault(A.data.theme);
       A.files.clear();
       A.deletes.clear();
-      A.extra = {};
+      A.extra = {}; A.extraFiles = {};
       A.busy = false;
       renderList();
       renderBar('✅ Published! Your site updates in about a minute.', null, 'good');
@@ -324,7 +324,13 @@
       const msg = document.getElementById('ftSiteMsg');
       up.disabled = true; msg.textContent = 'Reading files…';
       try {
-        for (const f of ['index.html', 'app.js', 'admin.js', 'icons.js', 'themes.js', 'style.css', 'README.md', 'media/.gitkeep']) {
+        A.extraFiles = {};
+        for (const f of ['icon-192.png', 'icon-512.png', 'apple-touch-icon.png']) {
+          const r = await fetch(f + '?t=' + Date.now(), { cache: 'no-store' });
+          if (!r.ok) throw new Error('Could not read ' + f);
+          A.extraFiles[f] = new File([await r.blob()], f, { type: 'image/png' });
+        }
+        for (const f of ['index.html', 'app.js', 'admin.js', 'icons.js', 'themes.js', 'style.css', 'manifest.json', 'sw.js', 'README.md', 'media/.gitkeep']) {
           const r = await fetch(f + '?t=' + Date.now(), { cache: 'no-store' });
           if (!r.ok) throw new Error('Could not read ' + f);
           let text = await r.text();
