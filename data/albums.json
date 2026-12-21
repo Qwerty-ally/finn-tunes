@@ -2,6 +2,123 @@
   "artist": "Finn Shapiro",
   "albums": [
     {
+      "id": "ebea65031cc3",
+      "title": "Live",
+      "cover": "media/ebea65031cc3/6f0fa4a2dc32.png",
+      "releaseAt": "2027-09-19T04:00:00.000Z",
+      "teaser": true,
+      "announceAt": "2027-02-28T15:30:00.000Z",
+      "allowDownload": false,
+      "createdAt": "2026-12-21T01:53:09.115Z",
+      "discs": [
+        {
+          "id": "283bd2bb83ca",
+          "label": "Disc 1"
+        }
+      ],
+      "tracks": [
+        {
+          "id": "7ed5a31008bc",
+          "title": "LIVE",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "eb5168042ef7",
+          "title": "OH MY GOD",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "41a7d7d9d472",
+          "title": "Brand",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "bb557a4b2f16",
+          "title": "Viral",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "6b8551ec6e4c",
+          "title": "Singing for You (Featuring Story Thomas)",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "6604196bac35",
+          "title": "WaterFall",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "3bffb97432e5",
+          "title": "#Xtra X",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "b4bb22ac5711",
+          "title": "Bang",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "cb67117164eb",
+          "title": "Hit The Ground",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "de0a36eccef4",
+          "title": "Leila",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "b567a7c4af92",
+          "title": "VPKL",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        }
+      ]
+    },
+    {
       "id": "c665d647041c",
       "title": "Pretty Killer",
       "cover": "media/c665d647041c/b6dc0b5636d9.png",
