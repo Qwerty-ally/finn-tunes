@@ -26,6 +26,8 @@ const state = {
 const serverNow = () => Date.now() + state.clockSkew;
 
 // All album info lives in data/albums.json (written by the #admin page).
+const byLine = t => 'Finn Shapiro' + (t && t.feat && t.feat.trim() ? ', ' + t.feat.trim() : '');
+const featTxt = t => (t && t.feat && t.feat.trim() ? ` (feat. ${t.feat.trim()})` : '');
 const isAdminDevice = () => !!localStorage.ftToken;
 
 function enrich(a) {
@@ -33,7 +35,7 @@ function enrich(a) {
   const tracks = (a.tracks || []).map(t => ({
     ...t,
     download: allowDl && t.audio ? t.audio : null,
-    downloadName: `Finn Shapiro - ${t.title}${((t.audio || '').match(/\.[a-z0-9]+$/i) || [''])[0]}`,
+    downloadName: `Finn Shapiro - ${t.title}${featTxt(t)}${((t.audio || '').match(/\.[a-z0-9]+$/i) || [''])[0]}`,
   }));
   return {
     ...a, tracks, artist: 'Finn Shapiro', discs: a.discs && a.discs.length ? a.discs : [{ id: 'd1', label: 'Disc 1' }],
@@ -153,7 +155,7 @@ async function showAlbum(id) {
     num++;
     rows += `<div class="track-row ${t.audio ? '' : 'soon-row'}" data-i="${i}" data-tid="${t.id}">
       <span class="num"><span class="n">${num}</span><span class="pi">${ICONS.play}</span><span class="eq"><i></i><i></i><i></i></span></span>
-      <span class="t"><b>${esc(t.title)}</b><small>${t.audio ? `${isSaved(t.audio) ? '<span class="saved-dot" title="Downloaded">↓</span>' : ''}Finn Shapiro` : '<span class="soon-chip">⏳ Coming soon</span>'}</small></span>
+      <span class="t"><b>${esc(t.title)}</b><small>${t.audio ? `${isSaved(t.audio) ? '<span class="saved-dot" title="Downloaded">↓</span>' : ''}${esc(byLine(t))}` : '<span class="soon-chip">⏳ Coming soon</span>'}</small></span>
       <span class="acts">
         ${t.video ? `<button class="chip" data-video="${i}" title="Watch the music video">${ICONS.video} Video</button>` : ''}
         ${t.download ? `<a class="icon-btn" href="${esc(t.download)}" download="${esc(t.downloadName)}" title="Download" data-dl>${ICONS.download}</a>` : ''}
@@ -385,19 +387,21 @@ function renderNow() {
   if (!t) return;
   $('#pCover').innerHTML = art(t.cover);
   $('#pTitle').textContent = t.title;
+  $('#pArtist').textContent = byLine(t);
+  $('#nowArtist').textContent = byLine(t);
   $('#nowCover').innerHTML = art(t.cover);
   $('#nowTitle').textContent = t.title;
   const link = $('#nowAlbumLink');
   link.textContent = t.albumTitle;
   link.href = `#/album/${t.albumId}`;
-  document.title = `${t.title} · Finn Shapiro`;
+  document.title = `${t.title} · ${byLine(t)}`;
   renderUpNext();
   paintPlayerLike();
   if ('mediaSession' in navigator) {
     const cover = t.cover ? new URL(t.cover, location.href).href : new URL('icon-512.png', location.href).href;
     const type = /\.png/i.test(cover) ? 'image/png' : /\.webp/i.test(cover) ? 'image/webp' : 'image/jpeg';
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: t.title, artist: 'Finn Shapiro', album: t.albumTitle,
+      title: t.title, artist: byLine(t), album: t.albumTitle,
       artwork: ['96x96', '192x192', '256x256', '384x384', '512x512'].map(sizes => ({ src: cover, sizes, type })),
     });
   }
@@ -409,7 +413,7 @@ function renderUpNext() {
   if (state.shuffle) { box.innerHTML = '<p class="muted" style="margin:0;font-size:14px">Shuffle is on — anything could be next 🎲</p>'; return; }
   const items = state.queue.slice(state.index + 1, state.index + 6);
   if (!items.length && state.repeat === 'all') items.push(state.queue[0]);
-  box.innerHTML = items.map(t => `<div class="up-item" data-up="${state.queue.indexOf(t)}">${art(t.cover)}<div><b>${esc(t.title)}</b><small>Finn Shapiro${t.video ? ' · has video' : ''}</small></div></div>`).join('')
+  box.innerHTML = items.map(t => `<div class="up-item" data-up="${state.queue.indexOf(t)}">${art(t.cover)}<div><b>${esc(t.title)}</b><small>${esc(byLine(t))}${t.video ? ' · has video' : ''}</small></div></div>`).join('')
     || '<p class="muted" style="margin:0;font-size:14px">That\'s the last song.</p>';
 }
 $('#upNext').addEventListener('click', e => { const it = e.target.closest('[data-up]'); if (it) loadTrack(+it.dataset.up, true); });
@@ -1015,9 +1019,9 @@ function showList(which) {
 function siteBase() { return location.origin + location.pathname.replace(/[^/]*$/, ''); }
 async function shareThing(a, t) {
   const url = siteBase() + 's/' + a.id + (t ? '-' + t.id : '') + '.html';
-  const title = t ? `${t.title} — Finn Shapiro` : `${a.title} — Finn Shapiro`;
+  const title = t ? `${t.title} — ${byLine(t)}` : `${a.title} — Finn Shapiro`;
   if (navigator.share) {
-    try { await navigator.share({ title, text: t ? `Listen to "${t.title}" by Finn Shapiro 🎵` : `Listen to "${a.title}" by Finn Shapiro 🎵`, url }); } catch { /* closed */ }
+    try { await navigator.share({ title, text: t ? `Listen to "${t.title}"${featTxt(t)} by Finn Shapiro 🎵` : `Listen to "${a.title}" by Finn Shapiro 🎵`, url }); } catch { /* closed */ }
     return;
   }
   try { await navigator.clipboard.writeText(url); toast('🔗 Link copied — paste it anywhere!'); }

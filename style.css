@@ -552,3 +552,12 @@ body.admin-mode .tabbar, body.admin-mode .app-banner, body.admin-mode .pop-menu 
 .chip.on, .save-btn.on[data-notify] { background: var(--card2); color: var(--text); }
 .push-code { width: 100%; font: 12px/1.4 ui-monospace, monospace; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); resize: none; word-break: break-all; }
 .ga-ok.ghost { background: var(--card); color: var(--text); margin-top: -4px; }
+
+/* featuring artist box under each song title in the admin */
+.tt-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.tt-cell input[data-tf=feat] { font-size: 13px; padding: 5px 10px; opacity: .85; }
+@media (max-width: 760px) {
+  .tr-admin .tt-cell { grid-column: 2 / -1; }
+  .tr-admin .vid-cell { grid-column: 2 / -1; }
+  .tt-cell input[data-tf=feat]::placeholder { font-size: 12px; }
+}

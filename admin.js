@@ -337,7 +337,7 @@
           if (!r.ok) throw new Error('Could not read ' + f);
           A.extraFiles[f] = new File([await r.blob()], f, { type: 'image/png' });
         }
-        for (const f of ['index.html', 'app.js', 'admin.js', 'icons.js', 'themes.js', 'style.css', 'manifest.json', 'sw.js', 'README.md', 'media/.gitkeep']) {
+        for (const f of ['index.html', 'app.js', 'admin.js', 'icons.js', 'themes.js', 'style.css', 'manifest.json', 'sw.js', 'finn-widget.js', 'README.md', 'media/.gitkeep']) {
           const r = await fetch(f + '?t=' + Date.now(), { cache: 'no-store' });
           if (!r.ok) throw new Error('Could not read ' + f);
           let text = await r.text();
@@ -553,7 +553,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
       const when = isOut(a) ? 'Album by Finn Shapiro · Listen on Finn Tunes' : `New album by Finn Shapiro · Drops ${new Date(a.releaseAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}`;
       out.push({ path: `s/${a.id}.html`, content: page(a.id, `${a.title} — Finn Shapiro`, when, a.cover, `#/album/${a.id}`) });
       if (!isOut(a)) continue;
-      for (const t of a.tracks) if (t.audio) out.push({ path: `s/${a.id}-${t.id}.html`, content: page(`${a.id}-${t.id}`, `${t.title} — Finn Shapiro`, `Song by Finn Shapiro · from "${a.title}"`, a.cover, `#/album/${a.id}/t/${t.id}`) });
+      for (const t of a.tracks) if (t.audio) out.push({ path: `s/${a.id}-${t.id}.html`, content: page(`${a.id}-${t.id}`, `${t.title}${t.feat ? ` (feat. ${t.feat})` : ''} — Finn Shapiro`, `Song by Finn Shapiro${t.feat ? ' & ' + t.feat : ''} · from "${a.title}"`, a.cover, `#/album/${a.id}/t/${t.id}`) });
     }
     return out;
   }
@@ -830,7 +830,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
       ts.forEach((t, n) => {
         rows += `<div class="tr-admin" data-tid="${t.id}">
           <span class="n">${n + 1}</span>
-          <input type="text" data-tf="title" value="${esc(t.title)}" title="Song title">
+          <span class="tt-cell"><input type="text" data-tf="title" value="${esc(t.title)}" title="Song title"><input type="text" data-tf="feat" value="${esc(t.feat || '')}" placeholder="feat. (other artist — optional)" title="Featuring artist"></span>
           <select data-tf="disc" title="Which disc">${a.discs.map(x => `<option value="${x.id}" ${x.id === t.disc ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>
           <span class="dur">${t.audio ? fmt(t.duration) : '<span style="color:var(--warn)">⏳</span>'}</span>
           <span class="vid-cell">${!t.audio ? `<span class="btn small primary file-btn">🎵 Upload song<input type="file" accept="audio/*" data-file="audio"></span>` : ''}${t.video
@@ -947,6 +947,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
       }
       else if (el.dataset.disc) { const d = a.discs.find(x => x.id === el.dataset.disc); if (d) d.label = el.value; }
       else if (t && el.dataset.tf === 'title') t.title = el.value;
+      else if (t && el.dataset.tf === 'feat') { if (el.value.trim()) t.feat = el.value.trim(); else delete t.feat; }
       renderBar();
     });
 
