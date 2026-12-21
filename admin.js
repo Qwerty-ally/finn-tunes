@@ -611,7 +611,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
           </div>
         </div>
         <div class="two-col">
-          <label class="f">Tracklist <span class="hint">One song per line. For a 2-disc album, start each disc with a line like <code># Disc 2</code> — whatever you write after <code>#</code> becomes that disc's name.</span>
+          <label class="f">Tracklist <span class="hint">One song per line. For a 2-disc album, start each disc with a line like <code># Disc 2</code> (with a space after the <code>#</code>) — whatever you write after it becomes that disc's name. A song like <code>#1 Fan</code> (no space) stays a song.</span>
             <textarea id="naList" rows="9" placeholder="# Side A&#10;Opening Song&#10;Second Song&#10;# Side B&#10;Third Song"></textarea></label>
           <div class="f">Songs <span class="hint">Pick all the audio files at once (mp3, m4a, wav…). They're matched to the tracklist by name, then by order.</span>
             <label class="drop" id="naSongs"><input type="file" accept="audio/*" multiple hidden><span>🎵 Click or drop audio files</span></label></div>
@@ -659,7 +659,8 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
       listEl.value.split('\n').forEach(raw => {
         const line = raw.trim();
         if (!line) return;
-        if (line.startsWith('#')) { discs.push(line.replace(/^#+\s*/, '') || `Disc ${discs.length + 1}`); return; }
+        // a disc line is "#" + space ("# Disc 2"); "#1 Fan" or "#hashtag" stays a song
+        if (/^#+(\s|$)/.test(line)) { discs.push(line.replace(/^#+\s*/, '') || `Disc ${discs.length + 1}`); return; }
         if (!discs.length) discs.push('Disc 1');
         entries.push({ title: line.replace(/^\s*\d+\s*[.)\-:]\s*/, '').trim(), disc: discs.length - 1 });
       });
