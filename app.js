@@ -57,17 +57,19 @@ async function loadAlbums() {
   $('#navArtist').classList.toggle('hidden', !hasAbout());
   state.all = (d.albums || []).map(enrich);
   state.released = state.all.filter(a => a.released).sort((a, b) => b.releaseAt.localeCompare(a.releaseAt));
-  state.upcoming = state.all.filter(a => !a.released && a.teaser).sort((a, b) => a.releaseAt.localeCompare(b.releaseAt));
+  state.upcoming = state.all.filter(a => !a.released && teaserLive(a)).sort((a, b) => a.releaseAt.localeCompare(b.releaseAt));
   renderSidebar();
 }
 
+// "Coming soon" shows from announceAt (if set) until the album drops
+function teaserLive(a) { return !!a.teaser && (!a.announceAt || new Date(a.announceAt).getTime() <= serverNow()); }
 function getAlbum(id) {
   const draft = window.FTAdmin && window.FTAdmin.draft();
   const pool = draft ? draft.map(enrich) : state.all || [];
   const a = pool.find(x => x.id === id);
   if (!a) return null;
   if (a.released || isAdminDevice()) return a;
-  if (a.teaser) { // countdown + cover + tracklist, nothing playable yet
+  if (teaserLive(a)) { // countdown + cover + tracklist, nothing playable yet
     return { ...a, teaserOnly: true, totalDuration: 0,
       tracks: a.tracks.map(t => ({ id: t.id, title: t.title, disc: t.disc, duration: 0, audio: null, video: null, download: null })) };
   }
@@ -1180,3 +1182,12 @@ async function notifyMe() {
   } catch (e) { console.warn(e); toast("Couldn't turn on notifications on this device."); }
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-notify]')) { e.preventDefault(); notifyMe(); } });
+
+// when a scheduled "Coming soon" or a drop time arrives, show it without a refresh
+let ftVisible = '';
+setInterval(() => {
+  if (!state.all) return;
+  const key = state.all.map(a => a.id + (new Date(a.releaseAt).getTime() <= serverNow() ? 'r' : teaserLive(a) ? 't' : '-')).join();
+  if (ftVisible && key !== ftVisible && !isAdminDevice()) loadAlbums().then(() => route(true)).catch(() => {});
+  ftVisible = key;
+}, 10000);

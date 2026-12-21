@@ -387,6 +387,8 @@
     if (h) h.onclick = () => renderBar();
   }
 
+  const annAt = (dv, tv) => { const d = dv ? new Date(dv + 'T' + (tv || '00:00')) : null; return d && !isNaN(d) ? { announceAt: d.toISOString() } : {}; };
+
   /* ---------------- family notifications ---------------- */
   const b64url = buf => b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   async function makePushKeys() {
@@ -549,7 +551,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
 `;
     const out = [];
     for (const a of A.data.albums) {
-      if (!isOut(a) && !a.teaser) continue; // keep secret albums secret
+      if (!isOut(a) && (!a.teaser || (a.announceAt && new Date(a.announceAt) > new Date()))) continue; // keep secret albums secret
       const when = isOut(a) ? 'Album by Finn Shapiro · Listen on Finn Tunes' : `New album by Finn Shapiro · Drops ${new Date(a.releaseAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}`;
       out.push({ path: `s/${a.id}.html`, content: page(a.id, `${a.title} — Finn Shapiro`, when, a.cover, `#/album/${a.id}`) });
       if (!isOut(a)) continue;
@@ -602,6 +604,9 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
               <input type="date" id="naPast" disabled>
             </div>
             <label class="check"><input type="checkbox" id="naTeaser" checked> Show a "Coming soon" countdown before it drops</label>
+            <div class="release-box announce-box"><span class="lbl">Show "Coming soon" starting</span>
+              <input type="date" id="naAnnDate"> <input type="time" id="naAnnTime" value="00:00">
+              <span class="hint">Leave empty to show it as soon as you publish. Before this time, nobody can see the album.</span></div>
             <label class="check"><input type="checkbox" id="naDl"> Let fans download the songs</label>
           </div>
         </div>
@@ -766,6 +771,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
         releaseAt: later ? schedAt.toISOString()
           : when === 'past' ? new Date(pastVal + 'T12:00').toISOString() : new Date().toISOString(),
         teaser: box.querySelector('#naTeaser').checked,
+        ...annAt(box.querySelector('#naAnnDate').value, box.querySelector('#naAnnTime').value),
         allowDownload: box.querySelector('#naDl').checked,
         createdAt: new Date().toISOString(),
         discs: discs.map(({ id: did, label }) => ({ id: did, label })),
@@ -853,6 +859,8 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
           <div class="wide">
             ${isOut(a) ? '' : '<button class="btn small" data-act="releaseNow">🚀 Release now</button>'}
             <label class="check"><input type="checkbox" data-f="teaser" ${a.teaser ? 'checked' : ''}> "Coming soon" countdown before release</label>
+            ${isOut(a) ? '' : `<div class="f announce-box">Show "Coming soon" starting <span class="hint">Empty = right away. Before this, the album is hidden.</span>
+              <div style="display:flex;gap:8px"><input type="date" data-f="annDate" value="${a.announceAt ? toLocalInput(a.announceAt).slice(0, 10) : ''}"><input type="time" data-f="annTime" value="${a.announceAt ? toLocalInput(a.announceAt).slice(11, 16) : '00:00'}" style="max-width:140px"><button class="btn small" data-act="annClear" type="button">Clear</button></div></div>`}
             <label class="check"><input type="checkbox" data-f="allowDownload" ${a.allowDownload ? 'checked' : ''}> Allow downloads</label>
             <span class="btn small file-btn">🖼️ Change cover<input type="file" accept="image/*" data-file="cover"></span>
           </div>
@@ -894,6 +902,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
       const act = b.dataset.act;
       if (act === 'toggle') { A.openAlbums.has(a.id) ? A.openAlbums.delete(a.id) : A.openAlbums.add(a.id); }
       else if (act === 'releaseNow') { a.releaseAt = new Date().toISOString(); }
+      else if (act === 'annClear') { delete a.announceAt; }
       else if (act === 'addDisc') { a.discs.push({ id: rid(), label: `Disc ${a.discs.length + 1}` }); }
       else if (act === 'delDisc') {
         const did = b.dataset.did;
@@ -945,6 +954,10 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
         const d = dv ? new Date(dv + 'T' + tv) : null;
         if (d && !isNaN(d)) a.releaseAt = d.toISOString();
       }
+      else if (el.dataset.f === 'annDate' || el.dataset.f === 'annTime') {
+        const panel = el.closest('[data-aid]');
+        delete a.announceAt; Object.assign(a, annAt(panel.querySelector('[data-f=annDate]').value, panel.querySelector('[data-f=annTime]').value));
+      }
       else if (el.dataset.disc) { const d = a.discs.find(x => x.id === el.dataset.disc); if (d) d.label = el.value; }
       else if (t && el.dataset.tf === 'title') t.title = el.value;
       else if (t && el.dataset.tf === 'feat') { if (el.value.trim()) t.feat = el.value.trim(); else delete t.feat; }
@@ -956,7 +969,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
       if (!a) return;
       const el = e.target;
       if (el.dataset.f === 'teaser' || el.dataset.f === 'allowDownload') a[el.dataset.f] = el.checked;
-      else if (el.dataset.f === 'releaseDate' || el.dataset.f === 'releaseTime' || el.dataset.disc || (el.dataset.f === 'title')) { /* handled on input */ }
+      else if (el.dataset.f === 'releaseDate' || el.dataset.f === 'releaseTime' || el.dataset.f === 'annDate' || el.dataset.f === 'annTime' || el.dataset.disc || (el.dataset.f === 'title')) { /* handled on input */ }
       else if (t && el.dataset.tf === 'disc') { t.disc = el.value; a.tracks = a.tracks.filter(x => x !== t).concat(t); normalize(a); }
       else if (el.dataset.file) {
         const files = [...el.files].filter(f => !tooBig(f));

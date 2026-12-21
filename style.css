@@ -561,3 +561,5 @@ body.admin-mode .tabbar, body.admin-mode .app-banner, body.admin-mode .pop-menu 
   .tr-admin .vid-cell { grid-column: 2 / -1; }
   .tt-cell input[data-tf=feat]::placeholder { font-size: 12px; }
 }
+
+.announce-box .hint { display: block; flex-basis: 100%; }
