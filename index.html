@@ -15,14 +15,14 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Finn Tunes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <script src="themes.js?v=mxxbt7rj"></script>
-  <link rel="stylesheet" href="style.css?v=mxxbt7rj">
+  <script src="themes.js?v=mxxnsxc4"></script>
+  <link rel="stylesheet" href="style.css?v=mxxnsxc4">
 </head>
 <body class="site">
   <div class="app">
     <aside class="sidebar">
       <a href="#/" class="logo"><span class="logo-mark">♪</span> Finn Tunes</a>
-      <nav class="nav"><a href="#/" id="navHome" data-icon="home">Home</a><a href="#/library" id="navLib">📚&nbsp; Your Library</a><a href="#/downloads" id="navDl">⬇️&nbsp; Downloads</a><a href="#/artist" id="navArtist" class="hidden">👤&nbsp; About Finn</a></nav>
+      <nav class="nav"><a href="#/" id="navHome" data-icon="home">Home</a><a href="#/search" id="navSearch">🔍&nbsp; Search</a><a href="#/library" id="navLib">📚&nbsp; Your Library</a><a href="#/downloads" id="navDl">⬇️&nbsp; Downloads</a><a href="#/artist" id="navArtist" class="hidden">👤&nbsp; About Finn</a></nav>
       <div class="side-grow">
         <h4 class="side-h">Albums</h4>
         <div id="sideAlbums"></div>
@@ -58,7 +58,7 @@
         <div class="now-title" id="nowTitle"></div>
         <div class="now-artist" id="nowArtist">Finn Shapiro</div>
       </div>
-      <div class="up-next" id="upNextBox"><h4>Next up</h4><div id="upNext"></div></div>
+      <div class="up-next" id="upNextBox"><h4>Next up <a href="#/queue" class="q-link">See queue</a></h4><div id="upNext"></div></div>
     </aside>
   </div>
 
@@ -90,22 +90,23 @@
     </div>
     <div class="p-right">
       <button class="video-pill hidden" id="pVideo" title="Switch to music video" data-icon-text="video|Video"></button>
-      <button id="panelBtn" title="Now playing view" data-icon="panel"></button>
+      <button id="queueBtn" title="Queue"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h12M4 12h12M4 18h8"/><path d="M18 14v6l4-3z" fill="currentColor" stroke="none"/></svg></button><button id="panelBtn" title="Now playing view" data-icon="panel"></button>
       <button id="muteBtn" title="Mute" data-icon="vol"></button>
       <input type="range" class="bar" id="vol" min="0" max="100" value="80">
     </div>
   </footer>
 
-  <script src="icons.js?v=mxxbt7rj"></script>
+  <script src="icons.js?v=mxxnsxc4"></script>
   <div id="adminRoot" class="hidden"></div>
   <nav class="tabbar">
     <a href="#/" data-tab="home"><span class="ti">🏠</span>Home</a>
+    <a href="#/search" data-tab="search"><span class="ti">🔍</span>Search</a>
     <a href="#/library" data-tab="lib"><span class="ti">📚</span>Library</a>
     <button id="tabTheme"><span class="ti">🎨</span>Theme</button>
     <button class="hidden" id="tabApp" data-getapp><span class="ti">📲</span>Get app</button>
   </nav>
   <div class="modal hidden" id="themeModal"></div>
-  <script src="app.js?v=mxxbt7rj"></script>
-  <script src="admin.js?v=mxxbt7rj"></script>
+  <script src="app.js?v=mxxnsxc4"></script>
+  <script src="admin.js?v=mxxnsxc4"></script>
 </body>
 </html>

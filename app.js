@@ -99,7 +99,9 @@ function markNav() {
   $$('.side-album').forEach(el => el.classList.toggle('active', !!m && el.dataset.id === m[1]));
   const h = location.hash;
   const dl = /^#\/downloads/.test(h), lib = /^#\/(library|liked|playlist)/.test(h), ar = /^#\/artist/.test(h);
-  $('#navHome').classList.toggle('active', !m && !dl && !lib && !ar);
+  const se = /^#\/(search|queue|countdown)/.test(h);
+  $('#navHome').classList.toggle('active', !m && !dl && !lib && !ar && !se);
+  $('#navSearch').classList.toggle('active', /^#\/search/.test(h));
   $('#navDl').classList.toggle('active', dl);
   $('#navLib').classList.toggle('active', lib);
   $('#navArtist').classList.toggle('active', ar);
@@ -176,7 +178,7 @@ async function showAlbum(id) {
           <p>${artistLink()} · ${a.trackCount} song${a.trackCount === 1 ? '' : 's'}</p>
           <div class="big-countdown" data-countdown="${a.releaseAt}"></div>
           <p class="muted">Drops ${longDate(a.releaseAt)}</p>
-          <div class="soon-actions">${state.push ? '<button class="save-btn remind" data-notify>🔔 Notify me</button>' : ''}<button class="save-btn ${state.push ? '' : 'remind'}" id="albumRemind">⏰ ${state.push ? 'Add to calendar' : 'Remind me'}</button><button class="save-btn" id="albumShare">${SHARE_SVG} Share</button></div></div>
+          <div class="soon-actions">${state.push ? '<button class="save-btn remind" data-notify>🔔 Notify me</button>' : ''}<button class="save-btn ${state.push ? '' : 'remind'}" id="albumRemind">⏰ ${state.push ? 'Add to calendar' : 'Remind me'}</button><button class="save-btn" id="albumShare">${SHARE_SVG} Share countdown</button><a class="save-btn" href="#/countdown/${a.id}">⏳ Big countdown</a></div></div>
       </div>
       <div class="album-body">
         ${a.tracks.length ? `<div class="tracks" style="padding-top:20px">
@@ -293,6 +295,9 @@ async function route(keepScroll) {
   else if (/^#\/liked/.test(h)) showList('liked');
   else if (pl) showList(pl[1]);
   else if (/^#\/artist/.test(h)) showArtist();
+  else if (/^#\/search/.test(h)) showSearch();
+  else if (/^#\/queue/.test(h)) showQueue();
+  else if (/^#\/countdown\//.test(h)) showCountdown(h.split('/')[2]);
   else showHome();
   markNav();
   paintNotify();
@@ -330,6 +335,7 @@ function loadTrack(i, autoplay = true) {
   const t = state.queue[i];
   if (!t) return;
   state.index = i;
+  t.q = false; // a queued song is "used up" once it plays
   audio.dataset.fallback = '';
   const helper = navigator.serviceWorker && navigator.serviceWorker.controller;
   if (!helper && !navigator.onLine && isSaved(t.audio)) playSaved(t, autoplay);
@@ -339,6 +345,7 @@ function loadTrack(i, autoplay = true) {
   highlightPlaying();
   renderSidebar();
   if (state.panelOpen) openPanel(true);
+  if (/^#\/queue/.test(location.hash)) showQueue();
 }
 
 function togglePlay() {
@@ -355,7 +362,7 @@ function next(auto) {
   if (!state.queue.length) return;
   if (auto && state.repeat === 'one') { audio.currentTime = 0; audio.play(); return; }
   let i;
-  if (state.shuffle && state.queue.length > 1) {
+  if (state.shuffle && state.queue.length > 1 && !(state.queue[state.index + 1] || {}).q) {
     do { i = Math.floor(Math.random() * state.queue.length); } while (i === state.index);
   } else i = state.index + 1;
   if (i >= state.queue.length) {
@@ -414,10 +421,11 @@ function renderNow() {
 function renderUpNext() {
   const box = $('#upNext');
   if (!state.queue.length) return;
-  if (state.shuffle) { box.innerHTML = '<p class="muted" style="margin:0;font-size:14px">Shuffle is on — anything could be next 🎲</p>'; return; }
-  const items = state.queue.slice(state.index + 1, state.index + 6);
+  const queued = []; for (let k = state.index + 1; k < state.queue.length && state.queue[k].q; k++) queued.push(state.queue[k]);
+  if (state.shuffle && !queued.length) { box.innerHTML = '<p class="muted" style="margin:0;font-size:14px">Shuffle is on — anything could be next 🎲</p>'; return; }
+  const items = state.shuffle ? queued.slice(0, 5) : state.queue.slice(state.index + 1, state.index + 6);
   if (!items.length && state.repeat === 'all') items.push(state.queue[0]);
-  box.innerHTML = items.map(t => `<div class="up-item" data-up="${state.queue.indexOf(t)}">${art(t.cover)}<div><b>${esc(t.title)}</b><small>${esc(byLine(t))}${t.video ? ' · has video' : ''}</small></div></div>`).join('')
+  box.innerHTML = items.map(t => `<div class="up-item" data-up="${state.queue.indexOf(t)}">${art(t.cover)}<div><b>${esc(t.title)}</b><small>${t.q ? '<span class="q-tag">Queued</span>' : ''}${esc(byLine(t))}${t.video ? ' · has video' : ''}</small></div></div>`).join('')
     || '<p class="muted" style="margin:0;font-size:14px">That\'s the last song.</p>';
 }
 $('#upNext').addEventListener('click', e => { const it = e.target.closest('[data-up]'); if (it) loadTrack(+it.dataset.up, true); });
@@ -711,8 +719,8 @@ $('#tabTheme').onclick = openThemes;
 $('#mBack').onclick = () => { if (history.length > 1) history.back(); else location.hash = '#/'; };
 function markTabs() {
   const h = location.hash;
-  const lib = /^#\/(library|liked|playlist|downloads)/.test(h), home = !lib && !/^#\/(album|artist)\//.test(h) && !/^#\/artist/.test(h);
-  $$('.tabbar [data-tab]').forEach(el => el.classList.toggle('active', (el.dataset.tab === 'lib' && lib) || (el.dataset.tab === 'home' && home)));
+  const lib = /^#\/(library|liked|playlist|downloads)/.test(h), srch = /^#\/search/.test(h), home = !lib && !srch && !/^#\/(album|artist|queue|countdown)/.test(h);
+  $$('.tabbar [data-tab]').forEach(el => el.classList.toggle('active', (el.dataset.tab === 'lib' && lib) || (el.dataset.tab === 'home' && home) || (el.dataset.tab === 'search' && srch)));
   $('#mBack').classList.toggle('hidden', home);
 }
 window.addEventListener('hashchange', markTabs);
@@ -919,6 +927,9 @@ function pickPlaylist(anchor, a, t) {
 function trackMenu(anchor, a, t, extra) {
   const liked = isLiked(a.id, t.id);
   openMenu(anchor, [
+    { label: 'Play next', icon: '⏭', run: () => queueAdd(a, t, true) },
+    { label: 'Add to queue', icon: '☰', run: () => queueAdd(a, t, false) },
+    null,
     { label: liked ? 'Remove from Liked Songs' : 'Like', icon: liked ? '💔' : '💗', run: () => toggleLike(a.id, t.id) },
     { label: 'Add to playlist', icon: '➕', run: () => pickPlaylist(anchor, a.id, t.id) },
     { label: 'Share song', icon: '📤', run: () => shareThing(a, t) },
@@ -1193,3 +1204,151 @@ setInterval(() => {
   if (ftVisible && key !== ftVisible && !isAdminDevice()) loadAlbums().then(() => route(true)).catch(() => {});
   ftVisible = key;
 }, 10000);
+
+/* ======================= queue ======================= */
+function queueAdd(a, t, nextUp) {
+  if (!t || !t.audio) return;
+  const item = { ...t, albumId: a.id, albumTitle: a.title, cover: a.cover, q: true };
+  if (!current()) { state.queue = [item]; loadTrack(0, true); return; }
+  let at = state.index + 1;
+  if (!nextUp) while (at < state.queue.length && state.queue[at].q) at++;
+  state.queue.splice(at, 0, item);
+  renderUpNext();
+  if (/^#\/queue/.test(location.hash)) showQueue();
+  toast(nextUp ? `⏭ "${t.title}" plays next` : `☰ Added "${t.title}" to your queue`);
+}
+function showQueue() {
+  state.viewAlbum = null;
+  const t = current();
+  if (!t) { main.innerHTML = '<div class="empty-page"><h2>☰ Your queue is empty</h2><p class="muted">Play something, or tap ⋯ next to a song and choose <b>Add to queue</b>.</p><p><a class="chip" href="#/">Go home</a></p></div>'; return; }
+  const rest = state.queue.slice(state.index + 1).map((x, k) => ({ x, i: state.index + 1 + k }));
+  const mine = []; for (const r of rest) { if (!r.x.q) break; mine.push(r); }
+  const after = rest.slice(mine.length);
+  const row = (x, i, btns) => `<div class="track-row with-art q-row ${i === state.index ? 'playing' : ''} ${i === state.index && audio.paused ? 'paused' : ''}" data-qi="${i}">
+      <span class="num"><span class="n">${i === state.index ? '' : '≡'}</span><span class="pi">${ICONS.play}</span><span class="eq"><i></i><i></i><i></i></span></span>
+      <span class="t">${art(x.cover)}<span><b>${esc(x.title)}</b><small>${esc(byLine(x))} · ${esc(x.albumTitle || '')}</small></span></span>
+      <span class="acts">${btns ? `<button class="icon-btn" data-qmv="-1" title="Move up">↑</button><button class="icon-btn" data-qmv="1" title="Move down">↓</button><button class="icon-btn" data-qrm title="Remove from queue">✕</button>` : ''}</span>
+      <span class="dur">${fmt(x.duration)}</span>
+    </div>`;
+  main.innerHTML = `
+    <section class="shelf queue-page" style="padding-top:28px">
+      <h2>☰ Queue</h2>
+      <h3 class="q-h">Now playing</h3>
+      <div class="tracks">${row(t, state.index, false)}</div>
+      ${mine.length ? `<h3 class="q-h">Next in your queue <button class="chip small" id="qClear">Clear</button></h3><div class="tracks">${mine.map(r => row(r.x, r.i, true)).join('')}</div>` : ''}
+      ${after.length ? `<h3 class="q-h">${state.shuffle ? 'Then, shuffled from' : 'Next from'}: ${esc(t.albumTitle || 'this list')}</h3><div class="tracks">${after.slice(0, 50).map(r => row(r.x, r.i, true)).join('')}</div>` : ''}
+      ${!mine.length && !after.length ? '<p class="muted">Nothing after this song. Tap ⋯ next to any song → <b>Add to queue</b>.</p>' : ''}
+    </section>`;
+  main.querySelectorAll('[data-qi]').forEach(r => r.onclick = e => {
+    const i = +r.dataset.qi;
+    const mv = e.target.closest('[data-qmv]'), rm = e.target.closest('[data-qrm]');
+    if (rm) { state.queue.splice(i, 1); renderUpNext(); showQueue(); return; }
+    if (mv) {
+      const j = i + +mv.dataset.qmv;
+      if (j <= state.index || j >= state.queue.length) return;
+      [state.queue[i], state.queue[j]] = [state.queue[j], state.queue[i]];
+      renderUpNext(); showQueue(); return;
+    }
+    if (i === state.index) togglePlay(); else loadTrack(i, true);
+  });
+  const c = $('#qClear');
+  if (c) c.onclick = () => { state.queue = state.queue.filter((x, k) => k <= state.index || !x.q); renderUpNext(); showQueue(); };
+  markNav();
+}
+$('#queueBtn').onclick = () => { location.hash = /^#\/queue/.test(location.hash) ? '#/' : '#/queue'; };
+document.addEventListener('click', e => { if (e.target.closest('.q-link') && matchMedia('(max-width: 760px)').matches) openPanel(false); });
+
+/* ======================= search ======================= */
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+function showSearch() {
+  state.viewAlbum = null;
+  main.innerHTML = `
+    <section class="shelf search-page" style="padding-top:28px">
+      <h2>🔍 Search</h2>
+      <div class="search-wrap"><input type="search" id="searchBox" class="search-box" placeholder="Songs, albums or artists" autocomplete="off" enterkeyhint="search" value="${esc(state.lastQ || '')}"><button class="search-x ${state.lastQ ? '' : 'hidden'}" id="searchX" aria-label="Clear">✕</button></div>
+      <div id="searchOut"></div>
+    </section>`;
+  const box = $('#searchBox'), out = $('#searchOut'), x = $('#searchX');
+  let songs = [];
+  function paint() {
+    const q = norm(box.value);
+    x.classList.toggle('hidden', !box.value);
+    const pool = state.released.concat(state.upcoming);
+    if (!q) {
+      out.innerHTML = `<p class="muted" style="margin:16px 0">Type a song or album name.</p><h3 class="q-h">All albums</h3><div class="grid">${pool.map(albumCard).join('')}</div>`;
+      return;
+    }
+    const words = q.split(' ');
+    const hit = s => { const n = norm(s); return words.every(w => n.includes(w)); };
+    const albums = pool.filter(a => hit(a.title));
+    songs = [];
+    for (const a of state.released) a.tracks.forEach((t, i) => { if (t.audio && hit(`${t.title} ${t.feat || ''} ${a.title} Finn Shapiro`)) songs.push({ ...t, albumId: a.id, albumTitle: a.title, cover: a.cover, album: a, ai: i }); });
+    // best matches first: title starts with the search, then title contains it
+    const score = t => (norm(t.title).startsWith(q) ? 0 : hit(t.title) ? 1 : hit(t.feat) ? 2 : 3);
+    songs.sort((p, r) => score(p) - score(r));
+    const rows = songs.slice(0, 40).map((t, i) => `<div class="track-row with-art" data-si="${i}" data-key="${keyOf(t.albumId, t.id)}">
+        <span class="num"><span class="n">${i + 1}</span><span class="pi">${ICONS.play}</span><span class="eq"><i></i><i></i><i></i></span></span>
+        <span class="t">${art(t.cover)}<span><b>${esc(t.title)}</b><small>${esc(byLine(t))} · ${esc(t.albumTitle)}</small></span></span>
+        <span class="acts">${likeBtn(t.albumId, t.id)}<button class="icon-btn more-btn" data-smore="${i}" title="More">${DOTS_SVG}</button></span>
+        <span class="dur">${fmt(t.duration)}</span>
+      </div>`).join('');
+    out.innerHTML = (songs.length ? `<h3 class="q-h">Songs</h3><div class="tracks">${rows}</div>` : '')
+      + (albums.length ? `<h3 class="q-h">Albums</h3><div class="grid">${albums.map(albumCard).join('')}</div>` : '')
+      + (!songs.length && !albums.length ? `<p class="muted" style="margin:16px 0">Nothing found for "${esc(box.value.trim())}". Check the spelling?</p>` : '');
+    tickCountdowns();
+    highlightPlaying();
+  }
+  out.onclick = e => {
+    const more = e.target.closest('[data-smore]');
+    if (more) { e.stopPropagation(); const t = songs[+more.dataset.smore]; trackMenu(more, t.album, t); return; }
+    const row = e.target.closest('[data-si]');
+    if (!row || e.target.closest('[data-like]')) return;
+    const t = songs[+row.dataset.si], cur = current();
+    if (cur && cur.albumId === t.albumId && cur.id === t.id) return togglePlay();
+    playAlbum(t.album, t.ai); // plays the song, then the rest of its album
+  };
+  box.oninput = () => { state.lastQ = box.value; paint(); };
+  box.onkeydown = e => { if (e.key === 'Enter') box.blur(); };
+  x.onclick = () => { box.value = ''; state.lastQ = ''; paint(); box.focus(); };
+  paint();
+  if (!matchMedia('(pointer: coarse)').matches || !box.value) setTimeout(() => box.focus(), 60);
+  markNav();
+}
+
+/* ======================= big countdown page (to share before a drop) ======================= */
+function showCountdown(id) {
+  const a = getAlbum(id);
+  if (!a) { showHome(); return; }
+  if (a.released && !a.teaserOnly) { location.replace(`#/album/${id}`); return; }
+  state.viewAlbum = null;
+  main.innerHTML = `
+    <section class="cd-page">
+      <div class="cd-bg">${art(a.cover)}</div>
+      <div class="cd-inner">
+        ${art(a.cover)}
+        <span class="eyebrow">New album · Finn Shapiro</span>
+        <h1>${esc(a.title)}</h1>
+        <div class="cd-clock" data-cd="${a.releaseAt}"><div><b data-u="d">0</b><small>days</small></div><div><b data-u="h">00</b><small>hours</small></div><div><b data-u="m">00</b><small>mins</small></div><div><b data-u="s">00</b><small>secs</small></div></div>
+        <span class="hidden" data-countdown="${a.releaseAt}"></span>
+        <p class="muted">Drops ${longDate(a.releaseAt)}</p>
+        <div class="soon-actions">
+          ${state.push ? '<button class="save-btn remind" data-notify>🔔 Notify me</button>' : ''}
+          <button class="save-btn ${state.push ? '' : 'remind'}" id="cdRemind">⏰ ${state.push ? 'Add to calendar' : 'Remind me'}</button>
+          <button class="save-btn" id="cdShare">${SHARE_SVG} Share</button>
+          <a class="save-btn" href="#/album/${a.id}">🎵 See tracklist</a>
+        </div>
+      </div>
+    </section>`;
+  $('#cdRemind').onclick = e => remindMe(a, e.currentTarget);
+  $('#cdShare').onclick = () => shareThing(a);
+  tickClock();
+  markNav();
+}
+function tickClock() {
+  $$('[data-cd]').forEach(el => {
+    const ms = Math.max(0, new Date(el.dataset.cd) - serverNow());
+    const v = { d: Math.floor(ms / 864e5), h: Math.floor(ms % 864e5 / 36e5), m: Math.floor(ms % 36e5 / 6e4), s: Math.floor(ms % 6e4 / 1e3) };
+    for (const u in v) { const b = el.querySelector(`[data-u="${u}"]`); if (b) b.textContent = u === 'd' ? v[u] : String(v[u]).padStart(2, '0'); }
+  });
+}
+setInterval(tickClock, 1000);

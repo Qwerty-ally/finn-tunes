@@ -553,7 +553,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
     for (const a of A.data.albums) {
       if (!isOut(a) && (!a.teaser || (a.announceAt && new Date(a.announceAt) > new Date()))) continue; // keep secret albums secret
       const when = isOut(a) ? 'Album by Finn Shapiro · Listen on Finn Tunes' : `New album by Finn Shapiro · Drops ${new Date(a.releaseAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}`;
-      out.push({ path: `s/${a.id}.html`, content: page(a.id, `${a.title} — Finn Shapiro`, when, a.cover, `#/album/${a.id}`) });
+      out.push({ path: `s/${a.id}.html`, content: page(a.id, isOut(a) ? `${a.title} — Finn Shapiro` : `⏳ ${a.title} — Finn Shapiro`, when, a.cover, isOut(a) ? `#/album/${a.id}` : `#/countdown/${a.id}`) });
       if (!isOut(a)) continue;
       for (const t of a.tracks) if (t.audio) out.push({ path: `s/${a.id}-${t.id}.html`, content: page(`${a.id}-${t.id}`, `${t.title}${t.feat ? ` (feat. ${t.feat})` : ''} — Finn Shapiro`, `Song by Finn Shapiro${t.feat ? ' & ' + t.feat : ''} · from "${a.title}"`, a.cover, `#/album/${a.id}/t/${t.id}`) });
     }
