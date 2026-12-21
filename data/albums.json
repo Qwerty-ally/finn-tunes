@@ -54,8 +54,8 @@
           "disc": "283bd2bb83ca"
         },
         {
-          "id": "6b8551ec6e4c",
-          "title": "Singing for You (Featuring Story Thomas)",
+          "id": "cb67117164eb",
+          "title": "Hit The Ground",
           "audio": null,
           "duration": 0,
           "video": null,
@@ -63,8 +63,27 @@
           "disc": "283bd2bb83ca"
         },
         {
-          "id": "6604196bac35",
-          "title": "WaterFall",
+          "id": "6b8551ec6e4c",
+          "title": "Singing for You (Featuring Story Thomas)",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca",
+          "feat": "Story Thomas"
+        },
+        {
+          "id": "0071cd71a27b",
+          "title": "Mind Games",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
+          "id": "de0a36eccef4",
+          "title": "Leila",
           "audio": null,
           "duration": 0,
           "video": null,
@@ -81,26 +100,17 @@
           "disc": "283bd2bb83ca"
         },
         {
+          "id": "6604196bac35",
+          "title": "WaterFall",
+          "audio": null,
+          "duration": 0,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "283bd2bb83ca"
+        },
+        {
           "id": "b4bb22ac5711",
           "title": "Bang",
-          "audio": null,
-          "duration": 0,
-          "video": null,
-          "videoOffset": 0,
-          "disc": "283bd2bb83ca"
-        },
-        {
-          "id": "cb67117164eb",
-          "title": "Hit The Ground",
-          "audio": null,
-          "duration": 0,
-          "video": null,
-          "videoOffset": 0,
-          "disc": "283bd2bb83ca"
-        },
-        {
-          "id": "de0a36eccef4",
-          "title": "Leila",
           "audio": null,
           "duration": 0,
           "video": null,
