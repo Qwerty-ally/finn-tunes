@@ -68,8 +68,10 @@ function getAlbum(id) {
   const pool = draft ? draft.map(enrich) : state.all || [];
   const a = pool.find(x => x.id === id);
   if (!a) return null;
-  if (a.released || isAdminDevice()) return a;
-  if (teaserLive(a)) { // countdown + cover + tracklist, nothing playable yet
+  if (a.released) return a;
+  // nobody (not even Finn's admin device) can play songs before the drop;
+  // the admin can still see what the "Coming soon" page looks like
+  if (teaserLive(a) || isAdminDevice()) { // countdown + cover + tracklist, nothing playable yet
     return { ...a, teaserOnly: true, totalDuration: 0,
       tracks: a.tracks.map(t => ({ id: t.id, title: t.title, disc: t.disc, duration: 0, audio: null, video: null, download: null })) };
   }

@@ -997,6 +997,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
   /* ---------------- music video sync tool ---------------- */
   function openSync(a, t) {
     if (!t.audio) { alert('Upload the song first — then you can sync the video to it.'); return; }
+    if (!isOut(a)) { alert("Songs are locked until the album comes out — nobody can listen early, not even you. Sync the video after it drops (it plays from the start until then)."); return; }
     const modal = document.getElementById('syncModal');
     let offset = t.videoOffset || 0, linked = true, raf = 0;
     modal.innerHTML = `
