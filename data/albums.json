@@ -2,6 +2,63 @@
   "artist": "Finn Shapiro",
   "albums": [
     {
+      "id": "26f13e847814",
+      "title": "Finn And Leila",
+      "cover": "media/26f13e847814/afca41e5affb.png",
+      "releaseAt": "2026-12-22T14:34:37.782Z",
+      "teaser": true,
+      "allowDownload": false,
+      "createdAt": "2026-12-22T14:34:37.784Z",
+      "discs": [
+        {
+          "id": "4784625fbceb",
+          "label": "FNL"
+        },
+        {
+          "id": "a1799d225508",
+          "label": "Christmas"
+        }
+      ],
+      "tracks": [
+        {
+          "id": "6d69cda69046",
+          "title": "Managers",
+          "audio": "media/26f13e847814/a7dd8472d566.mp3",
+          "duration": 78.5,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "4784625fbceb"
+        },
+        {
+          "id": "bea90385c43f",
+          "title": "Attack",
+          "audio": "media/26f13e847814/529b1bf2b675.mp3",
+          "duration": 190.8,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "4784625fbceb"
+        },
+        {
+          "id": "7908c9721014",
+          "title": "Christmas Managers",
+          "audio": "media/26f13e847814/cea2afac9e36.mp3",
+          "duration": 111,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "a1799d225508"
+        },
+        {
+          "id": "2b2e759c4df1",
+          "title": "Gingerbread",
+          "audio": "media/26f13e847814/0dd6182199d6.mp3",
+          "duration": 100.8,
+          "video": null,
+          "videoOffset": 0,
+          "disc": "a1799d225508"
+        }
+      ]
+    },
+    {
       "id": "972fcbf43950",
       "title": "Winter Wonderland",
       "cover": "media/972fcbf43950/6f4fd28da386.png",
