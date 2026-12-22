@@ -1011,7 +1011,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
           <input type="number" id="svOffset" step="0.01" value="${offset}">
           <button class="btn small" data-nudge="0.01">+0.01</button><button class="btn small" data-nudge="0.1">+0.1</button><button class="btn small" data-nudge="1">+1s</button>
         </div>
-        <p class="hint" style="margin:0">The song's audio always plays; the video follows it. <b>Offset</b> = how many seconds into the video the song starts. If the video has a 5-second intro before the music, use <b>5</b>. If the song starts before the video, use a negative number.</p>
+        <p class="hint" style="margin:0">Fans see your <b>whole video with its own sound</b>, intro scenes and all. Sync only keeps their place when they switch between <b>Song</b> and <b>Video</b>. <b>Offset</b> = how many seconds into the video the song starts: if the video has a 5-second scene before the music, use <b>5</b>.</p>
         <label class="check"><input type="checkbox" id="svBoth"> Also play the video's own sound (when it's synced right you won't hear an echo)</label>
         <div class="sync-tools">
           <button class="btn" id="svAuto">✨ Auto-sync</button><span class="hint" id="svAutoMsg">Listens to both and lines them up for you (works best when the video has the song in it).</span>

@@ -337,9 +337,12 @@ function loadTrack(i, autoplay = true) {
   state.index = i;
   t.q = false; // a queued song is "used up" once it plays
   audio.dataset.fallback = '';
+  if (!video.paused) video.pause();
+  state.freshVideo = { autoplay };
+  const vid = videoOn();
   const helper = navigator.serviceWorker && navigator.serviceWorker.controller;
-  if (!helper && !navigator.onLine && isSaved(t.audio)) playSaved(t, autoplay);
-  else { audio.src = t.audio; if (autoplay) audio.play().catch(() => {}); }
+  if (!helper && !navigator.onLine && isSaved(t.audio)) playSaved(t, autoplay && !vid);
+  else { audio.src = t.audio; if (autoplay && !vid) audio.play().catch(() => {}); }
   renderNow();
   applyMode();
   highlightPlaying();
@@ -355,26 +358,27 @@ function togglePlay() {
     else if (state.released[0]) api('/api/albums/' + state.released[0].id).then(x => playAlbum(x, 0));
     return;
   }
-  audio.paused ? audio.play().catch(() => {}) : audio.pause();
+  const m = media();
+  m.paused ? m.play().catch(() => {}) : m.pause();
 }
 
 function next(auto) {
   if (!state.queue.length) return;
-  if (auto && state.repeat === 'one') { audio.currentTime = 0; audio.play(); return; }
+  if (auto && state.repeat === 'one') { media().currentTime = 0; media().play().catch(() => {}); return; }
   let i;
   if (state.shuffle && state.queue.length > 1 && !(state.queue[state.index + 1] || {}).q) {
     do { i = Math.floor(Math.random() * state.queue.length); } while (i === state.index);
   } else i = state.index + 1;
   if (i >= state.queue.length) {
     if (state.repeat === 'all' || !auto) i = 0;
-    else { audio.pause(); audio.currentTime = 0; return; }
+    else { media().pause(); media().currentTime = 0; return; }
   }
   loadTrack(i, true);
 }
 
 function prev() {
   if (!state.queue.length) return;
-  if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+  if (media().currentTime > 3) { media().currentTime = 0; return; }
   loadTrack(Math.max(0, state.index - 1), true);
 }
 
@@ -435,20 +439,20 @@ function highlightPlaying() {
   $$('.track-row[data-key]').forEach(r => {
     const on = !!t && r.dataset.key === `${t.albumId}:${t.id}`;
     r.classList.toggle('playing', on);
-    r.classList.toggle('paused', on && audio.paused);
+    r.classList.toggle('paused', on && media().paused);
   });
   $$('.track-row[data-tid]').forEach(r => {
     const on = !!t && r.dataset.tid === t.id && state.viewAlbum && state.viewAlbum.id === t.albumId;
     r.classList.toggle('playing', on);
-    r.classList.toggle('paused', on && audio.paused);
+    r.classList.toggle('paused', on && media().paused);
   });
   const ap = $('#albumPlay');
-  if (ap) ap.innerHTML = t && state.viewAlbum && t.albumId === state.viewAlbum.id && !audio.paused ? ICONS.pause : ICONS.play;
-  $$('[data-play]').forEach(b => { b.innerHTML = t && b.dataset.play === t.albumId && !audio.paused ? ICONS.pause : ICONS.play; b.classList.toggle('on', !!t && b.dataset.play === t.albumId && !audio.paused); });
+  if (ap) ap.innerHTML = t && state.viewAlbum && t.albumId === state.viewAlbum.id && !media().paused ? ICONS.pause : ICONS.play;
+  const pl = !media().paused; $$('[data-play]').forEach(b => { b.innerHTML = t && b.dataset.play === t.albumId && pl ? ICONS.pause : ICONS.play; b.classList.toggle('on', !!t && b.dataset.play === t.albumId && pl); });
 }
 
 function setPlayIcon() {
-  const playing = !audio.paused;
+  const playing = !media().paused;
   $('#playBtn').innerHTML = playing ? ICONS.pause : ICONS.play;
   $('#playBtn').title = playing ? 'Pause' : 'Play';
   highlightPlaying();
@@ -456,7 +460,9 @@ function setPlayIcon() {
 }
 
 /* ---------------- song / video mode ---------------- */
-const videoOn = () => { const t = current(); return !!(state.wantVideo && t && t.video); };
+function videoOn() { const t = current(); return !!(state.wantVideo && t && t.video && navigator.onLine); }
+// whichever one is making the sound right now
+function media() { return state.active === 'video' ? video : audio; }
 
 function applyMode() {
   const t = current();
@@ -468,10 +474,40 @@ function applyMode() {
   $('#pVideo').title = on ? 'Switch back to the song' : 'Switch to the music video';
   $('#videoWrap').classList.toggle('hidden', !on);
   $('#nowCover').classList.toggle('hidden', on);
+  const off = (t && t.videoOffset) || 0;
+  const fresh = state.freshVideo; state.freshVideo = null;
   if (on) {
     if (video.dataset.src !== t.video) { video.dataset.src = t.video; video.src = t.video; }
-    syncVideo(true);
-  } else if (!video.paused) video.pause();
+    if (fresh) { // new song in video mode: the whole video, intro scene and all
+      audio.pause(); state.active = 'video';
+      setVideoTime(0);
+      if (fresh.autoplay) playVideo();
+    } else if (state.active !== 'video') { // song -> video: jump to the same spot in the video
+      const play = !audio.paused;
+      audio.pause(); state.active = 'video';
+      setVideoTime(audio.currentTime + off);
+      if (play) playVideo();
+    }
+  } else if (state.active === 'video') { // video -> song: same spot in the song (during the intro scene: the song's start)
+    const play = !video.paused;
+    video.pause(); state.active = 'song';
+    if (!fresh) {
+      const go = () => { audio.currentTime = Math.max(0, video.currentTime - off); if (play) audio.play().catch(() => {}); };
+      audio.readyState >= 1 ? go() : audio.addEventListener('loadedmetadata', go, { once: true });
+    } else if (fresh.autoplay) audio.play().catch(() => {});
+  } else state.active = 'song';
+  setPlayIcon(); updateSeek();
+}
+function setVideoTime(s) {
+  const go = () => { video.currentTime = Math.max(0, Math.min(s, (video.duration || s + 1) - 0.1)); };
+  video.readyState >= 1 ? go() : video.addEventListener('loadedmetadata', go, { once: true });
+}
+function playVideo() {
+  video.muted = audio.muted; video.volume = audio.volume;
+  video.play().catch(() => { // the phone blocked it: keep the music going instead
+    if (state.active !== 'video') return;
+    state.wantVideo = false; applyMode(); audio.play().catch(() => {});
+  });
 }
 
 function setMode(mode) {
@@ -480,26 +516,15 @@ function setMode(mode) {
   if (state.wantVideo) openPanel(true);
 }
 
-// The song (audio) is the master clock; the muted video follows it.
-// videoOffset = seconds into the video where the song starts.
-function syncVideo(force) {
-  if (!videoOn()) return;
-  const t = current();
-  const target = audio.currentTime + (t.videoOffset || 0);
-  if (target < 0 || (video.duration && target > video.duration)) {
-    if (!video.paused) video.pause();
-    if (target < 0 && video.currentTime > 0.05) video.currentTime = 0;
-    return;
-  }
-  if (video.readyState < 1) return;
-  const drift = video.currentTime - target;
-  if (force || Math.abs(drift) > 0.3) { video.currentTime = target; video.playbackRate = 1; }
-  else if (Math.abs(drift) > 0.05) video.playbackRate = drift > 0 ? 0.94 : 1.06;
-  else video.playbackRate = 1;
-  if (!audio.paused && video.paused) video.play().catch(() => {});
-  if (audio.paused && !video.paused) video.pause();
-}
-video.addEventListener('loadedmetadata', () => syncVideo(true));
+// The music video plays on its own, with its own sound (intro scenes included).
+// videoOffset = seconds into the video where the song starts; it's only used to
+// keep your place when you switch between Song and Video.
+function syncVideo() { /* nothing to keep in step any more */ }
+video.addEventListener('play', () => { if (state.active === 'video') setPlayIcon(); });
+video.addEventListener('pause', () => { if (state.active === 'video') setPlayIcon(); });
+video.addEventListener('timeupdate', () => { if (state.active === 'video') updateSeek(); });
+video.addEventListener('loadedmetadata', () => { if (state.active === 'video') updateSeek(); });
+video.addEventListener('ended', () => { if (state.active === 'video') next(true); });
 video.addEventListener('click', togglePlay);
 $('#modeSwitch').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
 $('#pVideo').onclick = () => setMode(videoOn() ? 'song' : 'video');
@@ -529,29 +554,28 @@ let seeking = false;
 function paintRange(el) { el.style.setProperty('--p', (el.value - el.min) / (el.max - el.min) * 100 + '%'); }
 function updateSeek() {
   if (seeking) return;
-  const d = audio.duration || current()?.duration || 0;
-  seek.value = d ? audio.currentTime / d * 1000 : 0;
+  const m = media();
+  const d = m.duration || (m === audio ? current()?.duration : 0) || 0;
+  seek.value = d ? m.currentTime / d * 1000 : 0;
   paintRange(seek);
-  $('#curTime').textContent = fmt(audio.currentTime);
+  $('#curTime').textContent = fmt(m.currentTime);
   $('#durTime').textContent = fmt(d);
 }
 seek.addEventListener('input', () => {
   seeking = true; paintRange(seek);
-  $('#curTime').textContent = fmt(seek.value / 1000 * (audio.duration || 0));
+  $('#curTime').textContent = fmt(seek.value / 1000 * (media().duration || 0));
 });
 seek.addEventListener('change', () => {
   seeking = false;
-  if (audio.duration) audio.currentTime = seek.value / 1000 * audio.duration;
+  const m = media();
+  if (m.duration) m.currentTime = seek.value / 1000 * m.duration;
 });
 
-audio.addEventListener('timeupdate', () => { updateSeek(); syncVideo(false); });
-audio.addEventListener('loadedmetadata', updateSeek);
-audio.addEventListener('play', () => { setPlayIcon(); syncVideo(true); });
-audio.addEventListener('playing', () => syncVideo(true));
-audio.addEventListener('pause', () => { setPlayIcon(); if (!video.paused) video.pause(); });
-audio.addEventListener('waiting', () => { if (!video.paused) video.pause(); });
-audio.addEventListener('seeked', () => syncVideo(true));
-audio.addEventListener('ended', () => next(true));
+audio.addEventListener('timeupdate', () => { if (state.active !== 'video') updateSeek(); });
+audio.addEventListener('loadedmetadata', () => { if (state.active !== 'video') updateSeek(); });
+audio.addEventListener('play', () => { if (state.active === 'video') { audio.pause(); return; } setPlayIcon(); });
+audio.addEventListener('pause', () => { if (state.active !== 'video') setPlayIcon(); });
+audio.addEventListener('ended', () => { if (state.active !== 'video') next(true); });
 
 $('#playBtn').onclick = togglePlay;
 $('#nextBtn').onclick = () => next(false);
@@ -563,6 +587,7 @@ const vol = $('#vol');
 vol.value = localStorage.ftVol ?? 80;
 function applyVol() {
   audio.volume = vol.value / 100;
+  video.volume = audio.volume; video.muted = audio.muted;
   paintRange(vol);
   $('#muteBtn').innerHTML = audio.muted || +vol.value === 0 ? ICONS.mute : ICONS.vol;
   localStorage.ftVol = vol.value;
@@ -573,29 +598,35 @@ applyVol();
 paintRange(seek);
 
 if ('mediaSession' in navigator) {
-  navigator.mediaSession.setActionHandler('play', () => audio.play());
-  navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+  navigator.mediaSession.setActionHandler('play', () => media().play().catch(() => {}));
+  navigator.mediaSession.setActionHandler('pause', () => media().pause());
   navigator.mediaSession.setActionHandler('nexttrack', () => next(false));
   navigator.mediaSession.setActionHandler('previoustrack', prev);
   const safe = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* not supported */ } };
-  safe('seekto', d => { if (d.seekTime != null) audio.currentTime = d.seekTime; });
-  safe('seekbackward', d => { audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)); });
-  safe('seekforward', d => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)); });
-  safe('stop', () => audio.pause());
+  safe('seekto', d => { if (d.seekTime != null) media().currentTime = d.seekTime; });
+  safe('seekbackward', d => { const m = media(); m.currentTime = Math.max(0, m.currentTime - (d.seekOffset || 10)); });
+  safe('seekforward', d => { const m = media(); m.currentTime = Math.min(m.duration || 0, m.currentTime + (d.seekOffset || 10)); });
+  safe('stop', () => media().pause());
   let lastPos = 0;
-  audio.addEventListener('timeupdate', () => {
-    if (!navigator.mediaSession.setPositionState || !isFinite(audio.duration) || Date.now() - lastPos < 1000) return;
+  const pos = () => {
+    const m = media();
+    if (!navigator.mediaSession.setPositionState || !isFinite(m.duration) || Date.now() - lastPos < 1000) return;
     lastPos = Date.now();
-    try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: audio.playbackRate || 1 }); } catch { /* ignore */ }
-  });
+    try { navigator.mediaSession.setPositionState({ duration: m.duration, position: Math.min(m.currentTime, m.duration), playbackRate: m.playbackRate || 1 }); } catch { /* ignore */ }
+  };
+  audio.addEventListener('timeupdate', pos);
+  video.addEventListener('timeupdate', pos);
 }
 // keep the music going when the app is in the background (the muted video just catches up when you come back)
 audio.setAttribute('playsinline', '');
 audio.style.display = 'none';
 document.body.appendChild(audio);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') syncVideo(true);
-  else if (!video.paused) video.pause();
+  if (document.visibilityState === 'hidden' && state.active === 'video' && !video.paused) {
+    state.bgFromVideo = true; state.wantVideo = false; applyMode();
+  } else if (document.visibilityState === 'visible' && state.bgFromVideo) {
+    state.bgFromVideo = false; state.wantVideo = true; applyMode();
+  }
 });
 
 document.addEventListener('keydown', e => {
@@ -603,8 +634,8 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   else if (e.code === 'ArrowRight' && e.shiftKey) next(false);
   else if (e.code === 'ArrowLeft' && e.shiftKey) prev();
-  else if (e.code === 'ArrowRight') audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
-  else if (e.code === 'ArrowLeft') audio.currentTime = Math.max(0, audio.currentTime - 5);
+  else if (e.code === 'ArrowRight') media().currentTime = Math.min(media().duration || 0, media().currentTime + 5);
+  else if (e.code === 'ArrowLeft') media().currentTime = Math.max(0, media().currentTime - 5);
   else if (e.key === 'v' && current()?.video) setMode(videoOn() ? 'song' : 'video');
 });
 
@@ -1224,7 +1255,7 @@ function showQueue() {
   const rest = state.queue.slice(state.index + 1).map((x, k) => ({ x, i: state.index + 1 + k }));
   const mine = []; for (const r of rest) { if (!r.x.q) break; mine.push(r); }
   const after = rest.slice(mine.length);
-  const row = (x, i, btns) => `<div class="track-row with-art q-row ${i === state.index ? 'playing' : ''} ${i === state.index && audio.paused ? 'paused' : ''}" data-qi="${i}">
+  const row = (x, i, btns) => `<div class="track-row with-art q-row ${i === state.index ? 'playing' : ''} ${i === state.index && media().paused ? 'paused' : ''}" data-qi="${i}">
       <span class="num"><span class="n">${i === state.index ? '' : '≡'}</span><span class="pi">${ICONS.play}</span><span class="eq"><i></i><i></i><i></i></span></span>
       <span class="t">${art(x.cover)}<span><b>${esc(x.title)}</b><small>${esc(byLine(x))} · ${esc(x.albumTitle || '')}</small></span></span>
       <span class="acts">${btns ? `<button class="icon-btn" data-qmv="-1" title="Move up">↑</button><button class="icon-btn" data-qmv="1" title="Move down">↓</button><button class="icon-btn" data-qrm title="Remove from queue">✕</button>` : ''}</span>
