@@ -27,7 +27,8 @@
           "duration": 78.5,
           "video": null,
           "videoOffset": 0,
-          "disc": "4784625fbceb"
+          "disc": "4784625fbceb",
+          "feat": "Story Thomas"
         },
         {
           "id": "bea90385c43f",
@@ -36,7 +37,8 @@
           "duration": 190.8,
           "video": null,
           "videoOffset": 0,
-          "disc": "4784625fbceb"
+          "disc": "4784625fbceb",
+          "feat": "Story Thomas"
         },
         {
           "id": "7908c9721014",
@@ -45,7 +47,8 @@
           "duration": 111,
           "video": null,
           "videoOffset": 0,
-          "disc": "a1799d225508"
+          "disc": "a1799d225508",
+          "feat": "Story Thomas"
         },
         {
           "id": "2b2e759c4df1",
@@ -54,7 +57,8 @@
           "duration": 100.8,
           "video": null,
           "videoOffset": 0,
-          "disc": "a1799d225508"
+          "disc": "a1799d225508",
+          "feat": "Story Thomas"
         }
       ]
     },
