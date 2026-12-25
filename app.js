@@ -474,7 +474,6 @@ function applyMode() {
   $('#pVideo').title = on ? 'Switch back to the song' : 'Switch to the music video';
   $('#videoWrap').classList.toggle('hidden', !on);
   $('#nowCover').classList.toggle('hidden', on);
-  const off = (t && t.videoOffset) || 0;
   const fresh = state.freshVideo; state.freshVideo = null;
   if (on) {
     if (video.dataset.src !== t.video) { video.dataset.src = t.video; video.src = t.video; }
@@ -485,18 +484,31 @@ function applyMode() {
     } else if (state.active !== 'video') { // song -> video: jump to the same spot in the video
       const play = !audio.paused;
       audio.pause(); state.active = 'video';
-      setVideoTime(audio.currentTime + off);
+      setVideoTime(songToVideo(t, audio.currentTime));
       if (play) playVideo();
     }
   } else if (state.active === 'video') { // video -> song: same spot in the song (during the intro scene: the song's start)
     const play = !video.paused;
     video.pause(); state.active = 'song';
     if (!fresh) {
-      const go = () => { audio.currentTime = Math.max(0, video.currentTime - off); if (play) audio.play().catch(() => {}); };
+      const go = () => { audio.currentTime = videoToSong(t, video.currentTime); if (play) audio.play().catch(() => {}); };
       audio.readyState >= 1 ? go() : audio.addEventListener('loadedmetadata', go, { once: true });
     } else if (fresh.autoplay) audio.play().catch(() => {});
   } else state.active = 'song';
   setPlayIcon(); updateSeek();
+}
+// Where the song is in the video, allowing for the intro (videoOffset) and any
+// scenes in the middle where the music stops (videoGaps: [{at: video seconds, len: seconds}]).
+function vGaps(t) { return (t.videoGaps || []).filter(g => g.len > 0).slice().sort((x, y) => x.at - y.at); }
+function songToVideo(t, s) { let v = s + (t.videoOffset || 0); for (const g of vGaps(t)) { if (v >= g.at) v += g.len; else break; } return v; }
+function videoToSong(t, v) {
+  let shift = t.videoOffset || 0;
+  for (const g of vGaps(t)) {
+    if (v >= g.at + g.len) shift += g.len;
+    else if (v >= g.at) return Math.max(0, g.at - shift); // in the scene: the song waits here
+    else break;
+  }
+  return Math.max(0, v - shift);
 }
 function setVideoTime(s) {
   const go = () => { video.currentTime = Math.max(0, Math.min(s, (video.duration || s + 1) - 0.1)); };

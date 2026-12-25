@@ -591,3 +591,8 @@ body.admin-mode .tabbar, body.admin-mode .app-banner, body.admin-mode .pop-menu 
 .cd-clock small { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
 .cd-inner .soon-actions { justify-content: center; }
 @media (max-width: 760px) { .cd-clock { gap: 6px; } .cd-clock div { min-width: 64px; } }
+
+/* music video: scenes where the music stops */
+.gaps-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--card); border-radius: 10px; align-items: flex-start; }
+.gap-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14px; }
+.gap-row input { width: 76px; text-align: center; padding: 6px 8px; }

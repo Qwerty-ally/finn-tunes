@@ -841,7 +841,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
           <select data-tf="disc" title="Which disc">${a.discs.map(x => `<option value="${x.id}" ${x.id === t.disc ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>
           <span class="dur">${t.audio ? fmt(t.duration) : '<span style="color:var(--warn)">⏳</span>'}</span>
           <span class="vid-cell">${!t.audio ? `<span class="btn small primary file-btn">🎵 Upload song<input type="file" accept="audio/*" data-file="audio"></span>` : ''}${t.video
-            ? `<span class="vid-tag">${ICONS.video} Video</span><span class="hint">${t.videoOffset ? (t.videoOffset > 0 ? '+' : '') + t.videoOffset + 's' : 'synced at 0s'}</span><button class="btn small" data-act="sync">Sync</button><button class="btn small danger" data-act="delVideo" title="Remove video">✕</button>`
+            ? `<span class="vid-tag">${ICONS.video} Video</span><span class="hint">${t.videoOffset ? (t.videoOffset > 0 ? '+' : '') + t.videoOffset + 's' : 'synced at 0s'}${t.videoGaps ? ` · ${t.videoGaps.length} scene${t.videoGaps.length > 1 ? 's' : ''}` : ''}</span><button class="btn small" data-act="sync">Sync</button><button class="btn small danger" data-act="delVideo" title="Remove video">✕</button>`
             : `<span class="btn small file-btn">${ICONS.video} Add music video<input type="file" accept="video/*" data-file="video"></span>`}</span>
           <span class="row-btns">
             <button data-act="up" title="Move up">↑</button><button data-act="down" title="Move down">↓</button>
@@ -1000,6 +1000,10 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
     if (!isOut(a)) { alert("Songs are locked until the album comes out — nobody can listen early, not even you. Sync the video after it drops (it plays from the start until then)."); return; }
     const modal = document.getElementById('syncModal');
     let offset = t.videoOffset || 0, linked = true, raf = 0;
+    let gaps = (t.videoGaps || []).map(g => ({ ...g }));
+    const mapT = () => ({ videoOffset: offset, videoGaps: gaps });
+    const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const parseT = s => { s = String(s).trim(); if (!s) return NaN; const p = s.split(':').map(Number); return p.length > 1 ? p[0] * 60 + p[1] : p[0]; };
     modal.innerHTML = `
       <div class="modal-card">
         <div class="modal-head"><h3>Sync video — ${esc(t.title)}</h3><button class="icon-btn" data-close>${ICONS.close}</button></div>
@@ -1010,6 +1014,11 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
           <button class="btn small" data-nudge="-1">−1s</button><button class="btn small" data-nudge="-0.1">−0.1</button><button class="btn small" data-nudge="-0.01">−0.01</button>
           <input type="number" id="svOffset" step="0.01" value="${offset}">
           <button class="btn small" data-nudge="0.01">+0.01</button><button class="btn small" data-nudge="0.1">+0.1</button><button class="btn small" data-nudge="1">+1s</button>
+        </div>
+        <div class="gaps-box">
+          <div><b>Scenes where the music stops</b> <span class="hint">— like a talking part in the middle. The video keeps playing; the song waits, then picks up again.</span></div>
+          <div id="svGaps"></div>
+          <button class="btn small" id="svAddGap" type="button">+ Add a scene</button>
         </div>
         <p class="hint" style="margin:0">Fans see your <b>whole video with its own sound</b>, intro scenes and all. Sync only keeps their place when they switch between <b>Song</b> and <b>Video</b>. <b>Offset</b> = how many seconds into the video the song starts: if the video has a 5-second scene before the music, use <b>5</b>.</p>
         <label class="check"><input type="checkbox" id="svBoth"> Also play the video's own sound (when it's synced right you won't hear an echo)</label>
@@ -1033,7 +1042,7 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
 
     function follow(force) {
       if (!linked) return;
-      const target = au.currentTime + offset;
+      const target = songToVideo(mapT(), au.currentTime);
       if (target < 0 || (v.duration && target > v.duration)) { if (!v.paused) v.pause(); return; }
       if (force || Math.abs(v.currentTime - target) > 0.12) v.currentTime = target;
       if (!au.paused && v.paused) v.play().catch(() => {});
@@ -1061,7 +1070,8 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
       if (!linked) v.pause(); else follow(true);
     };
     modal.querySelector('#svLock').onclick = () => {
-      offset = Math.round((v.currentTime - au.currentTime) * 100) / 100;
+      const before = gaps.filter(g => g.len > 0 && g.at + g.len <= v.currentTime).reduce((n, g) => n + g.len, 0);
+      offset = Math.round((v.currentTime - au.currentTime - before) * 100) / 100;
       offEl.value = offset;
       modal.querySelector('#svUnlink').checked = false;
       linked = true; v.controls = false; modal.querySelector('#svLock').disabled = true;
@@ -1081,7 +1091,36 @@ ${img ? `<meta property="og:image" content="${esc(base + img)}">` : `<meta prope
     };
     const close = () => { cancelAnimationFrame(raf); au.pause(); au.src = ''; v.pause(); v.removeAttribute('src'); v.load(); modal.classList.add('hidden'); modal.innerHTML = ''; };
     modal.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
-    modal.querySelector('#svSave').onclick = () => { t.videoOffset = offset; close(); renderList(); };
+    function paintGaps() {
+      const box = modal.querySelector('#svGaps');
+      box.innerHTML = gaps.map((g, i) => `<div class="gap-row">
+          <span>Scene ${i + 1} starts at</span>
+          <input type="text" inputmode="decimal" data-gat="${i}" value="${isNaN(g.at) ? '' : mmss(g.at)}" placeholder="1:30" title="Minutes:seconds into the video">
+          <button class="btn small" data-gnow="${i}" type="button" title="Use where the video is right now">📍 Now</button>
+          <span>and lasts</span>
+          <input type="number" min="0" step="0.5" data-glen="${i}" value="${g.len || ''}" placeholder="10" title="Seconds"><span>seconds</span>
+          <button class="btn small danger" data-grm="${i}" type="button" title="Remove">✕</button>
+        </div>`).join('') || '<p class="hint" style="margin:4px 0">None — the music never stops in this video.</p>';
+    }
+    paintGaps();
+    modal.querySelector('#svAddGap').onclick = () => { gaps.push({ at: Math.round(v.currentTime), len: 0 }); paintGaps(); };
+    modal.querySelector('#svGaps').oninput = e => {
+      const el = e.target;
+      if (el.dataset.gat) { gaps[+el.dataset.gat].at = parseT(el.value); }
+      if (el.dataset.glen) { gaps[+el.dataset.glen].len = Math.max(0, parseFloat(el.value) || 0); }
+      follow(true);
+    };
+    modal.querySelector('#svGaps').onclick = e => {
+      const now = e.target.closest('[data-gnow]'), rm = e.target.closest('[data-grm]');
+      if (now) { gaps[+now.dataset.gnow].at = Math.round(v.currentTime * 10) / 10; paintGaps(); }
+      if (rm) { gaps.splice(+rm.dataset.grm, 1); paintGaps(); follow(true); }
+    };
+    modal.querySelector('#svSave').onclick = () => {
+      t.videoOffset = offset;
+      const good = gaps.filter(g => !isNaN(g.at) && g.at >= 0 && g.len > 0).map(g => ({ at: g.at, len: g.len })).sort((x, y) => x.at - y.at);
+      if (good.length) t.videoGaps = good; else delete t.videoGaps;
+      close(); renderList();
+    };
   }
 
   // Line the song up with the video's soundtrack by comparing where the beats/hits happen.
