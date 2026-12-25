@@ -94,7 +94,7 @@
   // One publish = one commit containing every new file, every removed file and the new albums.json.
   async function publish(message) {
     if (A.busy) return;
-    A.busy = true;
+    A.busy = true; A.lastMsg = message; A.badToken = false;
     renderBar('Publishing…', 0);
     try {
       const ref = await gh(`git/ref/heads/${A.branch}`);
@@ -128,7 +128,8 @@
       return true;
     } catch (e) {
       A.busy = false;
-      renderBar(e.message, null, 'error');
+      A.badToken = /didn't work/.test(e.message);
+      renderBar(A.badToken ? "GitHub didn't accept the key saved on this device. Press 🔑 Fix it (nothing gets lost)" : e.message, null, 'error');
       return false;
     }
   }
@@ -373,7 +374,9 @@
     const pend = dirty();
     bar.innerHTML = `
       <span class="msg ${kind || ''}">${esc(text || '')}${pend ? `${text ? ' — ' : ''}You have unpublished changes${A.files.size ? ` (${A.files.size} file${A.files.size > 1 ? 's' : ''} to upload)` : ''}.` : ''}</span>
-      ${pend ? '<button class="btn small" id="ftDiscard">Undo changes</button><button class="btn primary" id="ftPublish">Publish</button>' : '<button class="btn small" id="ftHideBar">OK</button>'}`;
+      ${A.badToken ? '<button class="btn primary" id="ftFixKey">🔑 Fix it</button>' : ''}${pend ? `<button class="btn small" id="ftDiscard">Undo changes</button><button class="btn ${A.badToken ? '' : 'primary'}" id="ftPublish">Publish</button>` : '<button class="btn small" id="ftHideBar">OK</button>'}`;
+    const fk = document.getElementById('ftFixKey');
+    if (fk) fk.onclick = fixKey;
     const p = document.getElementById('ftPublish');
     if (p) p.onclick = () => publish('Update albums');
     const d = document.getElementById('ftDiscard');
@@ -388,6 +391,72 @@
   }
 
   const annAt = (dv, tv) => { const d = dv ? new Date(dv + 'T' + (tv || '00:00')) : null; return d && !isNaN(d) ? { announceAt: d.toISOString() } : {}; };
+
+  /* ---------------- fix an old / expired GitHub key without losing changes ---------------- */
+  function fixKey() {
+    const m = document.createElement('div');
+    m.className = 'modal'; m.id = 'ftKeyModal';
+    const close = () => m.remove();
+    const step1 = () => {
+      m.innerHTML = `<form class="modal-card" id="fkForm" style="max-width:440px">
+          <h3 style="margin:0">🔑 Unlock again</h3>
+          <p class="hint" style="margin:0">This device was using an old key. Type your secret code and Finn Tunes will grab the newest one, then publish. Your changes stay.</p>
+          <label class="f">Secret code<input type="password" id="fkCode" autocomplete="current-password" required></label>
+          <p class="msg error" id="fkMsg" style="margin:0"></p>
+          <div class="modal-foot"><button class="btn" type="button" data-x>Cancel</button><button class="btn primary" id="fkGo">Unlock &amp; publish</button></div>
+        </form>`;
+      m.querySelector('[data-x]').onclick = close;
+      m.querySelector('#fkForm').onsubmit = async e => {
+        e.preventDefault();
+        const msg = m.querySelector('#fkMsg'), btn = m.querySelector('#fkGo');
+        btn.disabled = true; btn.textContent = 'Checking…'; msg.textContent = '';
+        try {
+          const r = await fetch('data/admin-key.json?t=' + Date.now(), { cache: 'no-store' });
+          if (!r.ok) throw new Error('No secret code is set up on this site yet.');
+          const code = m.querySelector('#fkCode').value;
+          const secret = await openSecret(code, await r.json());
+          A.token = secret.token;
+          try { await gh(''); } catch (err) { if (/didn't work/.test(err.message)) return step2(code); throw err; }
+          localStorage.ftToken = A.token;
+          close();
+          await publish(A.lastMsg || 'Update albums');
+        } catch (err) { msg.textContent = err.message; btn.disabled = false; btn.textContent = 'Unlock & publish'; }
+      };
+    };
+    const step2 = code => {
+      m.innerHTML = `<form class="modal-card" id="fkForm2" style="max-width:480px">
+          <h3 style="margin:0">⏰ Your GitHub key ran out</h3>
+          <p class="hint" style="margin:0">GitHub keys stop working after a while. Make a fresh one — your changes stay right here.</p>
+          <ol class="hint" style="margin:0;padding-left:20px;line-height:1.6">
+            <li>Open <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">your GitHub tokens</a>.</li>
+            <li>Click <b>Finn Tunes admin</b>, then <b>Regenerate token</b>. Pick the longest time it allows.</li>
+            <li>Copy the new token and paste it below. (Don't send it to anyone.)</li>
+          </ol>
+          <label class="f">New GitHub token<input type="password" id="fkTok" autocomplete="off" placeholder="github_pat_…" required></label>
+          <p class="msg error" id="fkMsg2" style="margin:0"></p>
+          <div class="modal-foot"><button class="btn" type="button" data-x>Cancel</button><button class="btn primary" id="fkGo2">Save &amp; publish</button></div>
+        </form>`;
+      m.querySelector('[data-x]').onclick = close;
+      m.querySelector('#fkForm2').onsubmit = async e => {
+        e.preventDefault();
+        const msg = m.querySelector('#fkMsg2'), btn = m.querySelector('#fkGo2');
+        btn.disabled = true; btn.textContent = 'Checking…'; msg.textContent = '';
+        A.token = m.querySelector('#fkTok').value.trim();
+        try {
+          await gh('');
+          localStorage.ftToken = A.token;
+          A.extra['data/admin-key.json'] = await lockSecret(code, { token: A.token, owner: A.owner, repo: A.repo });
+          close();
+          await publish(A.lastMsg || 'Update albums');
+        } catch (err) {
+          msg.textContent = /didn't work/.test(err.message) ? "GitHub didn't accept that token — copy it again (it starts with github_pat_)." : err.message;
+          btn.disabled = false; btn.textContent = 'Save & publish';
+        }
+      };
+    };
+    document.body.appendChild(m);
+    step1();
+  }
 
   /* ---------------- family notifications ---------------- */
   const b64url = buf => b64(buf).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
